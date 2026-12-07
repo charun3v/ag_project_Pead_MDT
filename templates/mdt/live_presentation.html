@@ -22,7 +22,11 @@
       </div>
     </div>
     <div class="d-flex flex-wrap gap-4 mt-2 pt-2 border-top border-secondary small">
+      <div>Category: <strong class="text-white">{{ clinical.disease_category.name|default:patient.disease_category.name|default:"—" }}</strong></div>
       <div>Diagnosis: <strong class="text-warning">{{ clinical.diagnosis|default:patient.diagnosis }}</strong></div>
+      {% if clinical.secondary_diagnoses or patient.secondary_diagnoses %}
+      <div>Additional Diag: <span class="text-light">{{ clinical.secondary_diagnoses|default:patient.secondary_diagnoses }}</span></div>
+      {% endif %}
       <div>Stage: <strong class="text-white">{{ clinical.stage|default:"Not specified" }}</strong></div>
       <div>Site: <strong class="text-white">{{ patient.primary_treatment_site|default:"—" }} ({{ patient.laterality|default:"—" }})</strong></div>
       <div>Height / Weight: <strong class="text-white">{{ clinical.height|default:"—" }} cm / {{ clinical.weight|default:"—" }} kg</strong></div>
@@ -107,18 +111,61 @@
 
     <!-- Right Column: Scribe Real-Time Consensus Input -->
     <div class="col-12 col-lg-4">
-      <div class="card card-clinical h-100 border-primary">
-        <div class="card-header bg-primary text-white py-2 d-flex justify-content-between align-items-center">
-          <strong><i class="bi bi-pencil-square me-1"></i> Real-Time Scribe Consensus</strong>
-          <span class="badge bg-light text-primary">Active</span>
+      <div class="card card-clinical h-100 {% if is_approved and not edit_mode %}border-success{% elif is_approved and edit_mode %}border-warning{% else %}border-primary{% endif %}">
+        <div class="card-header {% if is_approved and not edit_mode %}bg-success{% elif is_approved and edit_mode %}bg-warning text-dark{% else %}bg-primary text-white{% endif %} py-2 d-flex justify-content-between align-items-center">
+          <strong>
+            <i class="bi {% if is_approved and not edit_mode %}bi-shield-check{% elif is_approved and edit_mode %}bi-pencil-square{% else %}bi-pencil-square{% endif %} me-1"></i>
+            {% if is_approved and not edit_mode %}MDT Deliberations & Consensus (Locked){% elif is_approved and edit_mode %}Admin Override Edit Mode{% else %}Real-Time Scribe Consensus{% endif %}
+          </strong>
+          {% if is_approved and not edit_mode %}
+            <span class="badge bg-light text-success fw-bold">Approved</span>
+          {% elif is_approved and edit_mode %}
+            <span class="badge bg-dark text-warning fw-bold">Admin Edit</span>
+          {% else %}
+            <span class="badge bg-light text-primary">Active</span>
+          {% endif %}
         </div>
         <div class="card-body p-3">
+          
+          <!-- Approved & Finalized Lock Status -->
+          {% if is_approved and not edit_mode %}
+          <div class="alert alert-success py-2 px-3 small d-flex justify-content-between align-items-center mb-3">
+            <div>
+              <i class="bi bi-lock-fill text-success me-1"></i>
+              <strong>MDT Approved & Finalized:</strong> Editing is locked.
+            </div>
+            {% if user_is_admin %}
+            <a href="?edit=1" class="btn btn-warning btn-sm py-0 px-2 fw-bold shadow-sm" title="Enable administrator editing mode">
+              <i class="bi bi-pencil-square me-1"></i> Edit (Admin)
+            </a>
+            {% endif %}
+          </div>
+          {% elif is_approved and edit_mode %}
+          <div class="alert alert-warning py-2 px-3 small d-flex justify-content-between align-items-center mb-3">
+            <div>
+              <i class="bi bi-exclamation-triangle-fill text-warning me-1"></i>
+              <strong>Admin Override Active:</strong> You can edit and save changes to this finalized MDT record (version history recorded).
+            </div>
+            <a href="{% url 'live_presentation' consensus.consensus_id %}" class="btn btn-outline-secondary btn-sm py-0 px-2">Cancel</a>
+          </div>
+          {% endif %}
+
           <form method="post">
             {% csrf_token %}
+            {% if is_approved and edit_mode %}
+              <input type="hidden" name="admin_override" value="1">
+              <div class="mb-2">
+                <label class="form-label-compact text-warning-emphasis fw-bold">Admin Revision Reason:</label>
+                <input type="text" name="admin_edit_reason" class="form-control form-control-sm" placeholder="Reason for post-approval Administrator revision...">
+              </div>
+            {% endif %}
+
             <div class="mb-2">
               <label class="form-label-compact">Attending Specialists:</label>
-              <input type="text" id="live_attendees" name="attendees" value="{{ consensus.attendees|default:'' }}" class="form-control form-control-sm" placeholder="e.g. Dr. Govardhan, Dr. V Lokesh">
-              {% if quick_add_users %}
+              <input type="text" id="live_attendees" name="attendees" value="{{ consensus.attendees|default:'' }}"
+                     class="form-control form-control-sm" placeholder="e.g. Dr. Govardhan, Dr. V Lokesh"
+                     {% if is_approved and not edit_mode %}readonly disabled{% endif %}>
+              {% if quick_add_users and not is_approved or edit_mode %}
               <div class="d-flex flex-wrap align-items-center gap-1 mt-1">
                 <span class="text-muted fw-semibold" style="font-size: 0.7rem;">Quick-add:</span>
                 {% for doc in quick_add_users|slice:":12" %}
@@ -132,24 +179,39 @@
 
             <div class="mb-2">
               <label class="form-label-compact text-primary fw-bold">Multi-Specialty Discussion Points:</label>
-              <textarea name="mdt_discussion" class="form-control form-control-sm" rows="5" placeholder="Key opinions, surgical resectability, chemotherapy regimen, radiation dose...">{{ consensus.mdt_discussion|default:'' }}</textarea>
+              <textarea name="mdt_discussion" class="form-control form-control-sm" rows="5"
+                        placeholder="Key opinions, surgical resectability, chemotherapy regimen, radiation dose..."
+                        {% if is_approved and not edit_mode %}readonly disabled{% endif %}>{{ consensus.mdt_discussion|default:'' }}</textarea>
             </div>
 
             <div class="mb-2">
               <label class="form-label-compact text-success fw-bold">Consensus Decision:</label>
-              <textarea name="consensus" class="form-control form-control-sm" rows="4" placeholder="Formal agreement of the panel...">{{ consensus.consensus|default:'' }}</textarea>
+              <textarea name="consensus" class="form-control form-control-sm" rows="4"
+                        placeholder="Formal agreement of the panel..."
+                        {% if is_approved and not edit_mode %}readonly disabled{% endif %}>{{ consensus.consensus|default:'' }}</textarea>
             </div>
 
             <div class="mb-3">
               <label class="form-label-compact text-dark fw-bold">Follow-Up Action Plan:</label>
-              <textarea name="followup_actions" class="form-control form-control-sm" rows="3" placeholder="Timeline, next scans, surgical booking...">{{ consensus.followup_actions|default:'' }}</textarea>
+              <textarea name="followup_actions" class="form-control form-control-sm" rows="3"
+                        placeholder="Timeline, next scans, surgical booking..."
+                        {% if is_approved and not edit_mode %}readonly disabled{% endif %}>{{ consensus.followup_actions|default:'' }}</textarea>
             </div>
 
+            {% if not is_approved and role_perms.can_edit_consensus %}
             <div class="d-grid">
               <button type="submit" class="btn btn-primary btn-sm py-2 fw-bold">
                 <i class="bi bi-save me-1"></i> Save Meeting Progress
               </button>
             </div>
+            {% elif edit_mode %}
+            <div class="d-grid gap-2">
+              <button type="submit" class="btn btn-warning btn-sm py-2 fw-bold shadow-sm">
+                <i class="bi bi-save me-1"></i> Save Changes (Admin Override)
+              </button>
+              <a href="{% url 'live_presentation' consensus.consensus_id %}" class="btn btn-outline-secondary btn-sm py-1">Cancel</a>
+            </div>
+            {% endif %}
           </form>
         </div>
       </div>

@@ -1,38 +1,43 @@
 from django import forms
+from django.core.exceptions import ValidationError
 from .models import (
-    Patient, ClinicalDetails, MDTConsensus,
+    Patient, ClinicalDetails, MDTConsensus, MDTDefaultSchedule,
     BloodInvestigation, ImagingInvestigation, PathologyInvestigation, MolecularInvestigation,
     State, District, PrimarySite, BloodSpecimenType, ImagingType, ImagingSite,
-    PathologySpecimenType, MolecularTestType, UserProfile, DiscussionPurpose
+    PathologySpecimenType, MolecularTestType, UserProfile, DiscussionPurpose,
+    DiseaseCategory, Institution
 )
 from django.contrib.auth.models import User
 
 
 class PatientForm(forms.ModelForm):
+    """
+    Front-desk patient demographic and intake form.
+    Captures patient identifiers, demographics, and contact details.
+    Oncologic diagnostic/staging details are entered by the oncology team in clinical presentations.
+    """
     class Meta:
         model = Patient
         fields = [
-            'mr_no', 'name', 'sex', 'date_of_birth', 'diagnosis',
-            'primary_treatment_site', 'laterality', 'phone', 'phone_alternate',
-            'notes', 'address', 'country', 'state', 'district', 'pincode', 'digipin'
+            'mr_no', 'name', 'sex', 'date_of_birth',
+            'phone', 'phone_alternate', 'address',
+            'country', 'state', 'district', 'pincode', 'digipin',
+            'notes'
         ]
         widgets = {
             'mr_no': forms.TextInput(attrs={'class': 'form-control form-control-sm', 'placeholder': 'e.g. MR00123'}),
             'name': forms.TextInput(attrs={'class': 'form-control form-control-sm', 'placeholder': 'Full Patient Name'}),
             'sex': forms.Select(attrs={'class': 'form-select form-select-sm'}),
             'date_of_birth': forms.DateInput(attrs={'class': 'form-control form-control-sm', 'type': 'date', 'id': 'id_dob'}),
-            'diagnosis': forms.TextInput(attrs={'class': 'form-control form-control-sm', 'placeholder': 'e.g. Ewing Sarcoma, Neuroblastoma'}),
-            'primary_treatment_site': forms.TextInput(attrs={'class': 'form-control form-control-sm', 'list': 'primary_sites_list', 'placeholder': 'e.g. Abdomen, Femur'}),
-            'laterality': forms.Select(attrs={'class': 'form-select form-select-sm'}),
             'phone': forms.TextInput(attrs={'class': 'form-control form-control-sm', 'placeholder': 'Primary Phone'}),
             'phone_alternate': forms.TextInput(attrs={'class': 'form-control form-control-sm', 'placeholder': 'Alternate Phone'}),
-            'notes': forms.Textarea(attrs={'class': 'form-control form-control-sm', 'rows': 2, 'placeholder': 'Clinical or demographic notes...'}),
             'address': forms.TextInput(attrs={'class': 'form-control form-control-sm', 'placeholder': 'Residential Address'}),
             'country': forms.TextInput(attrs={'class': 'form-control form-control-sm', 'id': 'id_country'}),
             'state': forms.Select(attrs={'class': 'form-select form-select-sm', 'id': 'id_state'}),
             'district': forms.Select(attrs={'class': 'form-select form-select-sm', 'id': 'id_district'}),
             'pincode': forms.TextInput(attrs={'class': 'form-control form-control-sm', 'placeholder': 'PIN Code'}),
             'digipin': forms.TextInput(attrs={'class': 'form-control form-control-sm', 'placeholder': 'Digipin if available'}),
+            'notes': forms.Textarea(attrs={'class': 'form-control form-control-sm', 'rows': 2, 'placeholder': 'Clinical or demographic notes...'}),
         }
 
 
@@ -40,27 +45,55 @@ class ClinicalDetailsForm(forms.ModelForm):
     class Meta:
         model = ClinicalDetails
         fields = [
-            'height', 'weight', 'stage', 'diagnosis', 'date_mdt_planned',
+            'height', 'weight', 'stage', 'disease_category', 'diagnosis', 'secondary_diagnoses', 'date_mdt_planned',
             'presenting_complaints', 'examination_findings',
             'prev_tx_history', 'discussion_purpose', 'mdt_discussion_for'
         ]
         widgets = {
+            'disease_category': forms.Select(attrs={'class': 'form-select form-select-sm', 'id': 'id_disease_category'}),
+            'diagnosis': forms.TextInput(attrs={'class': 'form-control form-control-sm', 'placeholder': 'Episode Diagnosis (cascades to master on save)'}),
+            'stage': forms.TextInput(attrs={'class': 'form-control form-control-sm', 'placeholder': 'e.g. Stage III / High Risk'}),
+            'secondary_diagnoses': forms.Textarea(attrs={'class': 'form-control form-control-sm', 'rows': 2, 'id': 'id_secondary_diagnoses', 'placeholder': 'Additional or secondary diagnoses (e.g. metastasis, concurrent condition)...'}),
             'height': forms.NumberInput(attrs={'class': 'form-control form-control-sm', 'step': '0.1', 'id': 'id_height', 'placeholder': 'cm'}),
             'weight': forms.NumberInput(attrs={'class': 'form-control form-control-sm', 'step': '0.1', 'id': 'id_weight', 'placeholder': 'kg'}),
-            'stage': forms.TextInput(attrs={'class': 'form-control form-control-sm', 'placeholder': 'e.g. Stage III / High Risk'}),
-            'diagnosis': forms.TextInput(attrs={'class': 'form-control form-control-sm', 'placeholder': 'Episode Diagnosis (cascades to master on save)'}),
-            'date_mdt_planned': forms.DateInput(attrs={'class': 'form-control form-control-sm', 'type': 'date'}),
             'presenting_complaints': forms.Textarea(attrs={'class': 'form-control form-control-sm', 'rows': 3, 'placeholder': 'Presenting symptoms, duration, clinical course...'}),
             'examination_findings': forms.Textarea(attrs={'class': 'form-control form-control-sm', 'rows': 3, 'placeholder': 'General vitals, systemic examination and local physical findings...'}),
             'prev_tx_history': forms.Textarea(attrs={'class': 'form-control form-control-sm', 'rows': 3, 'placeholder': 'Prior chemotherapy protocols, surgical resections, radiotherapy details, and treatment response...'}),
             'discussion_purpose': forms.Select(attrs={'class': 'form-select form-select-sm', 'id': 'id_discussion_purpose'}),
             'mdt_discussion_for': forms.Textarea(attrs={'class': 'form-control form-control-sm', 'rows': 3, 'placeholder': 'Specific clinical questions for the multidisciplinary panel to deliberate...'}),
+            'date_mdt_planned': forms.DateInput(attrs={'class': 'form-control form-control-sm', 'type': 'date'}),
         }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields['disease_category'].queryset = DiseaseCategory.objects.filter(is_active=True).order_by('display_order', 'name')
+        self.fields['disease_category'].empty_label = "-- Select Disease Category --"
         self.fields['discussion_purpose'].queryset = DiscussionPurpose.objects.filter(is_active=True).order_by('display_order', 'name')
         self.fields['discussion_purpose'].empty_label = "-- Select MDT Discussion Purpose --"
+
+    def clean_height(self):
+        h = self.cleaned_data.get('height')
+        if h is not None and (h < 30.0 or h > 220.0):
+            raise ValidationError("Height must be between 30 cm and 220 cm.")
+        return h
+
+    def clean_weight(self):
+        w = self.cleaned_data.get('weight')
+        if w is not None and (w < 0.5 or w > 200.0):
+            raise ValidationError("Weight must be between 0.5 kg and 200 kg.")
+        return w
+
+
+class MDTDefaultScheduleForm(forms.ModelForm):
+    class Meta:
+        model = MDTDefaultSchedule
+        fields = ['day_of_week', 'meeting_time', 'lock_time', 'notes']
+        widgets = {
+            'day_of_week': forms.Select(attrs={'class': 'form-select form-select-sm'}),
+            'meeting_time': forms.TimeInput(attrs={'class': 'form-control form-control-sm', 'type': 'time'}),
+            'lock_time': forms.TimeInput(attrs={'class': 'form-control form-control-sm', 'type': 'time'}),
+            'notes': forms.Textarea(attrs={'class': 'form-control form-control-sm', 'rows': 2}),
+        }
 
 
 

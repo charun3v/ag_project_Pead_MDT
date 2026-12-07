@@ -5,16 +5,31 @@ urlpatterns = [
     path('', views.dashboard, name='dashboard'),
     path('login/', views.login_view, name='login'),
     path('logout/', views.logout_view, name='logout'),
+    path('accounts/register/', views.register_account_view, name='register_account'),
     
     # Patient URLs
     path('patients/search/', views.patient_search, name='patient_search'),
     path('patients/new/', views.patient_create, name='patient_create'),
     path('patients/<str:mr_no>/edit/', views.patient_edit, name='patient_edit'),
     path('patients/<str:mr_no>/delete/', views.patient_delete_view, name='patient_delete'),
+    path('patients/<str:mr_no>/diagnosis/', views.diagnosis_detail_view, name='diagnosis_detail'),
+    path('patients/<str:mr_no>/diagnosis/<int:diagnosis_id>/', views.diagnosis_detail_view, name='diagnosis_edit'),
+    path('patients/<str:mr_no>/diagnosis/delete/<int:diagnosis_id>/', views.diagnosis_delete_view, name='diagnosis_delete'),
+    path('patients/<str:mr_no>/diagnosis/set-primary/<int:diagnosis_id>/', views.diagnosis_set_primary_view, name='diagnosis_set_primary'),
+    path('patients/<str:mr_no>/reports/upload/', views.uploaded_report_add_view, name='uploaded_report_add'),
+    path('reports/uploaded/<int:report_id>/edit/', views.uploaded_report_edit_view, name='uploaded_report_edit'),
+    path('reports/uploaded/<int:report_id>/delete/', views.uploaded_report_delete_view, name='uploaded_report_delete'),
+    path('clinical/photo/<int:photo_id>/delete/', views.clinical_photo_delete_view, name='clinical_photo_delete'),
     path('api/districts/', views.api_districts, name='api_districts'),
+    path('api/patients/check-duplicates/', views.api_check_duplicate_patient, name='api_check_duplicate_patient'),
+    
+    # MDT by Date Search & Schedule Management
+    path('mdt/by-date/', views.mdt_by_date_view, name='mdt_by_date'),
+    path('mdt/schedule-settings/', views.mdt_schedule_settings_view, name='mdt_schedule_settings'),
     
     # Clinical Presentation URLs
     path('clinical/new/<str:mr_no>/', views.clinical_create, name='clinical_create'),
+    path('clinical/followup/<str:mr_no>/<int:prev_clinical_id>/', views.clinical_create_followup, name='clinical_create_followup'),
     path('clinical/<int:clinical_id>/', views.clinical_edit, name='clinical_edit'),
     path('clinical/<int:clinical_id>/reschedule/', views.clinical_reschedule, name='clinical_reschedule'),
     path('clinical/<int:clinical_id>/delete/', views.clinical_delete_view, name='clinical_delete'),
@@ -32,6 +47,7 @@ urlpatterns = [
     # User Account Management (Admin / SubAdmin)
     path('users/', views.user_list_view, name='user_list'),
     path('users/new/', views.user_create_view, name='user_create'),
+    path('users/<int:user_id>/approve/', views.user_approve_view, name='user_approve'),
     path('users/<int:user_id>/edit/', views.user_edit_view, name='user_edit'),
     path('users/<int:user_id>/toggle-active/', views.user_toggle_active_view, name='user_toggle_active'),
     path('users/<int:user_id>/toggle-quick-add/', views.user_toggle_quick_add_view, name='user_toggle_quick_add'),
@@ -50,6 +66,7 @@ urlpatterns = [
     path('lookups/discussion-purposes/', views.manage_purposes_view, name='manage_purposes'),
     path('lookups/<str:category>/', views.lookup_manager_view, name='lookup_manager_category'),
     path('lookups/<str:category>/add/', views.lookup_add_view, name='lookup_add'),
+    path('lookups/<str:category>/<int:item_id>/edit/', views.lookup_edit_view, name='lookup_edit'),
     path('lookups/<str:category>/<int:item_id>/toggle/', views.lookup_toggle_view, name='lookup_toggle'),
     path('lookups/<str:category>/<int:item_id>/delete/', views.lookup_delete_view, name='lookup_delete'),
     path('lookups/<str:category>/reorder/', views.lookup_reorder_view, name='lookup_reorder'),
@@ -70,4 +87,11 @@ urlpatterns = [
 
     # Audit Logs
     path('audit-log/', views.audit_log_view, name='audit_log_view'),
+
+    # Database Backup & Restore Console
+    path('backup/', views.backup_manager_view, name='backup_manager'),
+    path('backup/download/<str:filename>/', views.backup_download_view, name='backup_download'),
+
+    # Authenticated Protected Media Download
+    path('media/<path:file_path>', views.protected_media_view, name='protected_media'),
 ]

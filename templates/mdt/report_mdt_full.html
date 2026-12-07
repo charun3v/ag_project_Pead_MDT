@@ -97,8 +97,8 @@
 
   <!-- Key Identifiers Bar -->
   <div class="d-flex justify-content-between small text-muted mb-2 px-1">
-    <div>MDT ID: <strong class="fs-6 text-primary">{{ consensus.mdt_id }}</strong></div>
-    <div>Status: <strong class="badge bg-success text-white">{{ consensus.status }}</strong></div>
+    <div>MDT ID: <strong class="fs-6 text-dark">{{ consensus.mdt_id }}</strong></div>
+    <div>Status: <strong class="text-success">{{ consensus.status }}</strong></div>
     <div>Date Conducted: <strong>{{ consensus.date_mdt_conducted|date:"d-M-Y" }}</strong></div>
     <div>Date Printed: <strong>{{ print_date|date:"d-M-Y H:i" }}</strong></div>
   </div>
@@ -107,16 +107,22 @@
   <div class="meta-box rounded mb-2">
     <div class="row g-2">
       <div class="col-6">
-        <div>Patient Name: <strong class="fs-6 text-primary">{{ patient.name }}</strong></div>
-        <div>Medical Record (MR No): <strong>{{ patient.mr_no }}</strong></div>
+        <div class="mb-1">
+          <span style="font-size: 11pt; color: #475569;">Patient Name:</span> 
+          <strong style="font-size: 12.5pt; color: #0d3b66;">{{ patient.name }}</strong>
+        </div>
+        <div class="mb-1">
+          <span style="font-size: 11pt; color: #475569;">Medical Record (MR No):</span> 
+          <strong style="font-size: 12.5pt; color: #0d3b66;">{{ patient.mr_no }}</strong>
+        </div>
         <div>Sex: <strong>{{ patient.get_sex_display }}</strong> &bull; DOB: <strong>{{ patient.date_of_birth|date:"d-M-Y" }}</strong></div>
         <div>Age at MDT: <strong>{{ patient.format_age }}</strong></div>
       </div>
       <div class="col-6">
-        <div>Current Diagnosis: <strong class="fs-6 text-danger">{{ clinical.diagnosis|default:patient.diagnosis }}</strong></div>
+        <div>Current Diagnosis: <strong class="fs-6 text-dark">{{ clinical.diagnosis|default:patient.diagnosis }}</strong></div>
         <div>Stage: <strong>{{ clinical.stage|default:"Not specified" }}</strong></div>
         <div>Primary Site: <strong>{{ patient.primary_treatment_site|default:"—" }} ({{ patient.laterality|default:"—" }})</strong></div>
-        <div>Anthropometry: <strong>{{ clinical.height|default:"—" }} cm / {{ clinical.weight|default:"—" }} kg</strong> (BSA: <strong class="text-primary">{{ clinical.bsa|default:"—" }} m²</strong>, BMI: {{ clinical.bmi|default:"—" }})</div>
+        <div>Height / Weight: <strong>{{ clinical.height|default:"—" }} cm / {{ clinical.weight|default:"—" }} kg</strong> (BSA: <strong>{{ clinical.bsa|default:"—" }} m²</strong>, BMI: <strong>{{ clinical.bmi|default:"—" }}</strong>)</div>
       </div>
     </div>
   </div>
@@ -134,33 +140,51 @@
 
   <!-- Diagnostic Investigations -->
   <div class="section-title">Diagnostic Investigations Summary</div>
-  <table class="table table-bordered mb-2">
-    <thead class="bg-light">
-      <tr>
-        <th style="width: 14%;">Date</th>
-        <th style="width: 26%;">Category & Modality</th>
-        <th style="width: 35%;">Findings / Description</th>
-        <th style="width: 25%;">Impression / Conclusion</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for inv in investigations %}
-      <tr>
-        <td class="text-nowrap">{{ inv.date|date:"d-M-Y"|default:"—" }}</td>
-        <td><strong>{{ inv.category }}</strong><br><small>{{ inv.type }}</small></td>
-        <td><small>{{ inv.details }}</small></td>
-        <td><strong>{{ inv.impression }}</strong></td>
-      </tr>
-      {% empty %}
-      <tr><td colspan="4" class="text-center text-muted">No diagnostic investigations recorded.</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  <div class="small p-2 bg-light rounded border mb-2" style="font-size: 9.5pt; line-height: 1.5;">
+    {% for inv in investigations %}
+    <div class="mb-2 {% if not forloop.last %}pb-2 border-bottom border-secondary-subtle{% endif %}">
+      <div>
+        <strong>{{ inv.category }} &bull; {{ inv.type }}</strong>
+        {% if inv.date %}<span class="text-muted">({{ inv.date|date:"d-M-Y" }})</span>{% endif %}:
+        <span>{{ inv.details|default:"No detailed notes." }}</span>
+      </div>
+      {% if inv.impression %}
+      <div class="mt-1 ps-2 border-start border-2 border-dark">
+        <strong>Impression:</strong> {{ inv.impression }}
+      </div>
+      {% endif %}
+    </div>
+    {% empty %}
+    <div class="text-muted fst-italic py-1">No diagnostic investigations recorded for this case.</div>
+    {% endfor %}
+  </div>
 
   <!-- MDT Deliberation & Discussion -->
   <div class="section-title">Multidisciplinary Deliberations & Panel Discussion</div>
   <div class="small p-2 bg-light rounded border mb-2">
     <div class="mb-1"><strong>MDT Panel Members / Attendees:</strong> {{ consensus.attendees|default:"Dr. Paediatric Oncologist, Dr. Paediatric Surgical Oncologist, Dr. Radiation Oncologist, Dr. Pathologist, Dr. Radiologist" }}</div>
+    
+    {% with q=quorum_analysis|default:consensus.get_quorum_analysis %}
+    <div class="d-flex align-items-center justify-content-between p-1 px-2 my-2 rounded border {% if q.quorum_met %}bg-white border-success text-success-emphasis{% else %}bg-white border-warning text-warning-emphasis{% endif %}" style="font-size: 8.5pt;">
+      <div>
+        <i class="bi {% if q.quorum_met %}bi-check-circle-fill text-success{% else %}bi-exclamation-triangle-fill text-warning{% endif %} me-1"></i>
+        <strong>Multidisciplinary Quorum Status:</strong> 
+        {% if q.quorum_met %}
+          <span class="badge bg-success text-white">Quorum Verified</span> ({{ q.present_count }}/5 Core Disciplines Present)
+        {% else %}
+          <span class="badge bg-warning text-dark">Advisory Quorum</span> ({{ q.present_count }}/5 Core Disciplines Present)
+        {% endif %}
+      </div>
+      <div class="d-flex gap-1">
+        {% for k, spec in q.specialties.items %}
+          <span class="badge {% if spec.present %}bg-success-subtle text-success border border-success{% else %}bg-light text-muted border{% endif %}" style="font-size: 7.5pt;">
+            {{ spec.short }}: {% if spec.present %}✓{% else %}—{% endif %}
+          </span>
+        {% endfor %}
+      </div>
+    </div>
+    {% endwith %}
+
     <div class="mt-2 text-dark">{{ consensus.mdt_discussion|linebreaks }}</div>
   </div>
 

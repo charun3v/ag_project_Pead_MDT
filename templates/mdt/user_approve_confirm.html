@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+
+{% block title %}Review & Approve User Registration — Pead MDT{% endblock %}
+
+{% block extra_head %}
+<style>
+  .approve-card-wrapper {
+    max-width: 580px !important;
+    margin: 0 auto;
+    width: 100%;
+  }
+  .approve-card-wrapper .form-control:not(.prefix-select),
+  .approve-card-wrapper .form-select:not(.prefix-select) {
+    max-width: 100% !important;
+    width: 100% !important;
+  }
+  .approve-card-wrapper select.prefix-select {
+    width: 80px !important;
+    min-width: 80px !important;
+    max-width: 80px !important;
+    flex: 0 0 80px !important;
+    height: 32px !important;
+    font-weight: 600;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center align-items-center py-3" style="min-height: 75vh;">
+  <div class="col-11 col-sm-9 col-md-7 col-lg-6 approve-card-wrapper">
+    <div class="card card-clinical shadow-sm border-0">
+      
+      <!-- Card Header -->
+      <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center py-2 px-3">
+        <div class="d-flex align-items-center">
+          <i class="bi bi-person-check-fill fs-5 me-2"></i>
+          <div>
+            <h6 class="mb-0 fw-bold" style="font-size: 0.95rem;">Review & Approve User Registration</h6>
+            <small class="text-white-50">Administrator Security & Role Provisioning</small>
+          </div>
+        </div>
+        <a href="{% url 'user_list' %}" class="btn btn-outline-light btn-sm py-0 px-2" style="font-size: 0.75rem;">
+          <i class="bi bi-arrow-left me-1"></i> Back to Users
+        </a>
+      </div>
+
+      <div class="card-body p-4">
+        
+        <!-- Verification Callout Banner (identical to Scheduler App) -->
+        <div class="alert alert-warning border border-warning-subtle small py-2 px-3 mb-3 d-flex align-items-start" style="font-size: 0.8rem; background-color: #fffbeb;">
+          <i class="bi bi-exclamation-triangle-fill text-warning fs-5 me-2 mt-0 flex-shrink-0"></i>
+          <div>
+            <strong class="d-block text-dark">Verification Required Before Approval:</strong>
+            Please verify the applicant's submitted profile details. If an unauthorized role or incorrect department was chosen, adjust the dropdowns below before approving to grant proper access rights.
+          </div>
+        </div>
+
+        <!-- Profile Summary Box -->
+        <div class="p-3 bg-light border rounded mb-3">
+          <div class="row g-2 mb-2">
+            <div class="col-6">
+              <span class="text-muted small text-uppercase fw-bold d-block" style="font-size: 0.68rem;">Username / Login ID</span>
+              <span class="font-monospace fw-bold text-primary fs-6">{{ target_user.username }}</span>
+            </div>
+            <div class="col-6">
+              <span class="text-muted small text-uppercase fw-bold d-block" style="font-size: 0.68rem;">Registration Date</span>
+              <span class="text-dark fw-semibold small">{{ target_user.date_joined|date:"d-M-Y H:i" }}</span>
+            </div>
+          </div>
+          <div class="row g-2">
+            <div class="col-6">
+              <span class="text-muted small text-uppercase fw-bold d-block" style="font-size: 0.68rem;">Requested Designation</span>
+              <span class="badge bg-primary text-white px-2 py-1 fw-bold" style="font-size: 0.78rem;">
+                {{ profile.designation.name|default:'Not Specified' }}
+              </span>
+            </div>
+            <div class="col-6">
+              <span class="text-muted small text-uppercase fw-bold d-block" style="font-size: 0.68rem;">Inferred Team Role</span>
+              <span class="badge bg-warning text-dark border px-2 py-1 fw-bold" style="font-size: 0.78rem;">
+                {{ profile.role|default:'Consultant' }}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Approval Form -->
+        <form method="POST" action="{% url 'user_approve' target_user.id %}">
+          {% csrf_token %}
+
+          <!-- Prefix & Full Name -->
+          <div class="mb-3">
+            <label class="form-label-compact" for="id_first_name">Prefix & Full Name <span class="text-danger">*</span></label>
+            <div class="d-flex gap-2 align-items-center" style="width: 100%;">
+              <select name="prefix" class="form-select form-select-sm prefix-select" aria-label="Prefix"
+                      style="width: 80px !important; min-width: 80px !important; max-width: 80px !important; flex: 0 0 80px !important; height: 32px !important; font-weight: 600;">
+                {% for p in prefixes %}
+                  <option value="{{ p }}" {% if profile.prefix == p %}selected{% endif %}>{{ p }}</option>
+                {% endfor %}
+              </select>
+              <input type="text" name="first_name" id="id_first_name" class="form-control form-control-sm flex-grow-1" required
+                     placeholder="Full Medical Staff Name" value="{{ target_user.first_name|default:'' }}"
+                     style="width: 100% !important; max-width: 100% !important; height: 32px !important;">
+            </div>
+          </div>
+
+          <!-- Department & Designation -->
+          <div class="row g-2 mb-3">
+            <div class="col-sm-6">
+              <label class="form-label-compact">Approved Department</label>
+              <select name="department" class="form-select form-select-sm">
+                <option value="">-- None / Select Dept --</option>
+                {% for dept in departments %}
+                  <option value="{{ dept.id }}" {% if profile.department_id == dept.id %}selected{% endif %}>{{ dept.name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-sm-6">
+              <label class="form-label-compact">Approved Designation</label>
+              <select name="designation" class="form-select form-select-sm">
+                <option value="">-- None / Select Designation --</option>
+                {% for desig in designations %}
+                  <option value="{{ desig.id }}" {% if profile.designation_id == desig.id %}selected{% endif %}>{{ desig.name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+          </div>
+
+          <!-- Approved Role -->
+          <div class="mb-3">
+            <label class="form-label-compact">Approved Role / Permission Level <span class="text-danger">*</span></label>
+            <select name="role" class="form-select form-select-sm fw-bold text-dark" required>
+              {% for r_val, r_label in roles %}
+                <option value="{{ r_val }}" {% if profile.role == r_val %}selected{% endif %}>{{ r_label }}</option>
+              {% endfor %}
+            </select>
+            <div class="form-text" style="font-size: 0.72rem;">Selecting an approved role overrides the role requested by the user during self-registration.</div>
+          </div>
+
+          <!-- MDT Quick Add Panel Option -->
+          <div class="mb-4 p-2 bg-light border rounded">
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" name="in_quick_add_panel" id="id_in_quick_add_panel"
+                     {% if profile.in_quick_add_panel %}checked{% endif %}>
+              <label class="form-check-label small fw-semibold text-dark" for="id_in_quick_add_panel">
+                ⭐ Show in MDT Quick-Add Panel
+              </label>
+              <div class="form-text mt-0" style="font-size: 0.72rem;">
+                When checked, this clinician appears as a 1-click chip in the MDT Consensus Form and Live Presentation screen.
+              </div>
+            </div>
+          </div>
+
+          <!-- Form Actions -->
+          <div class="d-flex justify-content-end gap-2 pt-2 border-top">
+            <a href="{% url 'user_list' %}" class="btn btn-outline-secondary btn-sm px-3">
+              <i class="bi bi-x-circle me-1"></i> Cancel
+            </a>
+            <button type="submit" class="btn btn-success btn-sm px-4 fw-semibold shadow-sm">
+              <i class="bi bi-check2-circle me-1"></i> Confirm & Approve Account
+            </button>
+          </div>
+
+        </form>
+
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

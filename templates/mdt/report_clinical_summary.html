@@ -92,7 +92,7 @@
   <div class="d-flex justify-content-between small text-muted mb-2">
     <div>Clinical Episode: <strong>#{{ clinical.clinical_id }}</strong></div>
     <div>MDT ID: <strong>{{ clinical.mdt_id|default:"Pending Approval" }}</strong></div>
-    <div>Status: <strong class="badge bg-light text-dark border">{{ clinical.status }}</strong></div>
+    <div>Status: <strong>{{ clinical.status }}</strong></div>
     <div>Printed: <strong>{{ print_date|date:"d-M-Y H:i" }}</strong></div>
   </div>
 
@@ -100,14 +100,20 @@
   <div class="meta-box rounded mb-2">
     <div class="row g-2">
       <div class="col-6">
-        <div>Patient Name: <strong class="fs-6 text-primary">{{ patient.name }}</strong></div>
-        <div>MR Number: <strong>{{ patient.mr_no }}</strong></div>
+        <div class="mb-1">
+          <span style="font-size: 11pt; color: #475569;">Patient Name:</span> 
+          <strong style="font-size: 12.5pt; color: #0d3b66;">{{ patient.name }}</strong>
+        </div>
+        <div class="mb-1">
+          <span style="font-size: 11pt; color: #475569;">MR Number:</span> 
+          <strong style="font-size: 12.5pt; color: #0d3b66;">{{ patient.mr_no }}</strong>
+        </div>
         <div>Sex: <strong>{{ patient.get_sex_display }}</strong> &bull; DOB: <strong>{{ patient.date_of_birth|date:"d-M-Y" }}</strong></div>
         <div>Age at Presentation: <strong>{{ patient.format_age }}</strong></div>
       </div>
       <div class="col-6">
         <div>Registered Diagnosis: <strong>{{ patient.diagnosis|default:"—" }}</strong></div>
-        <div>Episode Diagnosis: <strong class="text-danger">{{ clinical.diagnosis|default:"—" }}</strong></div>
+        <div>Episode Diagnosis: <strong class="text-dark">{{ clinical.diagnosis|default:"—" }}</strong></div>
         <div>Stage: <strong>{{ clinical.stage|default:"Not specified" }}</strong></div>
         <div>Primary Site: <strong>{{ patient.primary_treatment_site|default:"—" }} ({{ patient.laterality|default:"—" }})</strong></div>
       </div>
@@ -115,11 +121,11 @@
   </div>
 
   <!-- Anthropometry & BSA -->
-  <div class="section-title">Anthropometry & Vitals</div>
+  <div class="section-title">Height / Weight & Vitals</div>
   <div class="row g-2 mb-2 small">
     <div class="col-3">Height: <strong>{{ clinical.height|default:"—" }} cm</strong></div>
     <div class="col-3">Weight: <strong>{{ clinical.weight|default:"—" }} kg</strong></div>
-    <div class="col-3">Mosteller BSA: <strong class="text-primary">{{ clinical.bsa|default:"—" }} m²</strong></div>
+    <div class="col-3">Mosteller BSA: <strong>{{ clinical.bsa|default:"—" }} m²</strong></div>
     <div class="col-3">BMI: <strong>{{ clinical.bmi|default:"—" }} kg/m²</strong></div>
   </div>
 
@@ -135,30 +141,40 @@
     {% endif %}
   </div>
 
+  {% if clinical_photos %}
+  <div class="section-title">Clinical Examination Photographs ({{ clinical_photos|length }})</div>
+  <div class="row g-2 mb-2">
+    {% for photo in clinical_photos %}
+    <div class="col-4">
+      <div class="border rounded p-1 text-center bg-light">
+        <img src="{{ photo.image.url }}" alt="{{ photo.caption|default:'Clinical photo' }}" style="max-height: 130px; max-width: 100%; object-fit: contain;">
+        {% if photo.caption %}<div class="small mt-1 fw-semibold">{{ photo.caption }}</div>{% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
   <!-- Investigations -->
-  <div class="section-title">Diagnostic Investigations</div>
-  <table class="table table-bordered mb-2">
-    <thead class="bg-light">
-      <tr>
-        <th style="width: 15%;">Date</th>
-        <th style="width: 25%;">Category & Modality</th>
-        <th style="width: 35%;">Findings / Details</th>
-        <th style="width: 25%;">Impression</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for inv in investigations %}
-      <tr>
-        <td>{{ inv.date|date:"d-M-Y"|default:"—" }}</td>
-        <td><strong>{{ inv.category }}</strong><br><small>{{ inv.type }}</small></td>
-        <td>{{ inv.details }}</td>
-        <td><strong>{{ inv.impression }}</strong></td>
-      </tr>
-      {% empty %}
-      <tr><td colspan="4" class="text-center text-muted">No diagnostic investigations recorded.</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  <div class="section-title">Diagnostic Investigations Summary</div>
+  <div class="small p-2 bg-light rounded border mb-2" style="font-size: 9.5pt; line-height: 1.5;">
+    {% for inv in investigations %}
+    <div class="mb-2 {% if not forloop.last %}pb-2 border-bottom border-secondary-subtle{% endif %}">
+      <div>
+        <strong>{{ inv.category }} &bull; {{ inv.type }}</strong>
+        {% if inv.date %}<span class="text-muted">({{ inv.date|date:"d-M-Y" }})</span>{% endif %}:
+        <span>{{ inv.details|default:"No details recorded." }}</span>
+      </div>
+      {% if inv.impression %}
+      <div class="mt-1 ps-2 border-start border-2 border-dark">
+        <strong>Impression:</strong> {{ inv.impression }}
+      </div>
+      {% endif %}
+    </div>
+    {% empty %}
+    <div class="text-muted fst-italic py-1">No diagnostic investigations recorded for this case.</div>
+    {% endfor %}
+  </div>
 
   <!-- Signature Section -->
   <div class="row mt-4 pt-4 small">

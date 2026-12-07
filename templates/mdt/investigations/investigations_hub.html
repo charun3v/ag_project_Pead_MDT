@@ -41,8 +41,8 @@
 {% endblock %}
 
 {% block content %}
-<!-- Patient Clinical Banner -->
-<div class="patient-banner d-flex justify-content-between align-items-center mb-2">
+<!-- Persistent Sticky Patient Demographics & Action Header (NIST.GCR.15-996 #24 & GIGW 3.0) -->
+<div class="patient-banner sticky-patient-header d-flex justify-content-between align-items-center mb-2" id="stickyPatientHeader" style="position: -webkit-sticky; position: sticky; top: 0; z-index: 1025;">
   <div class="d-flex align-items-center flex-wrap gap-2">
     <h5 class="mb-0 text-white fw-bold"><i class="bi bi-person-badge me-1"></i> {{ patient.name }}</h5>
     <span class="badge bg-white text-primary fw-bold">MR: {{ patient.mr_no }}</span>
@@ -51,10 +51,18 @@
     <span class="banner-detail"><i class="bi bi-hourglass-split"></i> Age: {{ patient.format_age }}</span>
     <span class="banner-detail"><i class="bi bi-tag"></i> Reg Diag: <strong>{{ patient.diagnosis }}</strong></span>
   </div>
-  <div>
+  <div class="d-flex align-items-center gap-2">
     <span class="badge {% if is_approved %}bg-success{% else %}badge-draft{% endif %} px-2 py-1">
       Status: {{ clinical.status }}
     </span>
+    {% if clinical.clinical_id %}
+    <a href="{% url 'clinical_edit' clinical.clinical_id %}" class="btn btn-warning btn-sm py-0 px-2 fw-bold text-dark shadow-sm" title="Return to Clinical Form (Shortcut: Alt+B)">
+      <i class="bi bi-arrow-left me-1"></i> Clinical Form <span class="kbd-shortcut">Alt+B</span>
+    </a>
+    {% endif %}
+    <a href="{% url 'patient_search' %}?q={{ patient.mr_no }}" class="btn btn-outline-light btn-sm py-0 px-2 btn-back-patient" title="Back to Patient Directory">
+      <i class="bi bi-person me-1"></i> Patient
+    </a>
   </div>
 </div>
 
@@ -77,6 +85,21 @@
   </div>
 
   <div class="access-subform-body p-3">
+    {% if not can_edit %}
+    <div class="alert {% if is_approved %}alert-success{% else %}alert-warning{% endif %} py-2 px-3 small mb-2 d-flex align-items-center justify-content-between">
+      <div>
+        <i class="bi bi-lock-fill me-1"></i>
+        {% if is_approved %}
+          <strong>Finalized Record:</strong> Investigations are read-only because MDT consensus is Approved.
+        {% elif not role_perms.can_edit_investigations %}
+          <strong>View-Only Access:</strong> Your role does not permit adding or modifying investigations.
+        {% else %}
+          <strong>Editing Locked:</strong> Deadline ({{ lock_status.lock_time_str|default:"17:00" }} hrs) has passed for this scheduled MDT.
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+
     <!-- Tab Navigation Bar (Gynae Database Architecture) -->
     <div class="inv-tab-bar">
       <a href="?tab=blood" class="inv-tab {% if active_tab == 'blood' %}active{% endif %}">
@@ -89,7 +112,10 @@
         🔬 Pathology & Cytology ({{ pathology_tests.count }})
       </a>
       <a href="?tab=molecular" class="inv-tab {% if active_tab == 'molecular' %}active{% endif %}">
-        🧬 Molecular & Cytogenetics ({{ molecular_tests.count }})
+        🧬 Molecular &amp; Cytogenetics ({{ molecular_tests.count }})
+      </a>
+      <a href="?tab=uploaded" class="inv-tab {% if active_tab == 'uploaded' %}active{% endif %}">
+        📄 Uploaded Reports ({{ uploaded_reports.count }})
       </a>
     </div>
 
@@ -102,7 +128,7 @@
           </strong>
           <div class="text-muted small" style="font-size: 11px;">CBC, ANC, ALC, Platelets, Serum Creatinine, LFTs, and electrolytes.</div>
         </div>
-        {% if not is_approved %}
+        {% if can_edit %}
         <a href="{% url 'blood_add' clinical.clinical_id %}" class="btn-access btn-primary-action">
           ➕ Add Blood Lab Record
         </a>
@@ -118,7 +144,7 @@
               <th>Laboratory Findings & Clinical Details</th>
               <th style="width: 200px;">Summary / Impression</th>
               <th style="width: 100px; text-align: center;">Attachment</th>
-              {% if not is_approved %}<th style="width: 90px; text-align: right;">Actions</th>{% endif %}
+              {% if can_edit %}<th style="width: 90px; text-align: right;">Actions</th>{% endif %}
             </tr>
           </thead>
           <tbody>
@@ -137,20 +163,23 @@
                 <span class="text-muted small">—</span>
                 {% endif %}
               </td>
-              {% if not is_approved %}
+              {% if can_edit %}
               <td style="text-align: right;" class="text-nowrap">
                 <a href="{% url 'blood_edit' clinical.clinical_id b.id %}" class="btn btn-sm btn-outline-secondary py-0 px-1" title="Edit Record">
                   <i class="bi bi-pencil"></i>
                 </a>
-                <a href="{% url 'investigation_delete' 'blood' b.id %}" class="btn btn-sm btn-outline-danger py-0 px-1 ms-1" onclick="return confirm('Delete this blood investigation?');" title="Delete">
-                  <i class="bi bi-trash3"></i>
-                </a>
+                <form method="post" action="{% url 'investigation_delete' 'blood' b.id %}" class="d-inline" onsubmit="return confirm('Delete this blood investigation?');">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-1 ms-1" title="Delete">
+                    <i class="bi bi-trash3"></i>
+                  </button>
+                </form>
               </td>
               {% endif %}
             </tr>
             {% empty %}
             <tr>
-              <td colspan="{% if not is_approved %}6{% else %}5{% endif %}" class="text-center text-muted py-4">
+              <td colspan="{% if can_edit %}6{% else %}5{% endif %}" class="text-center text-muted py-4">
                 No blood investigations recorded for this clinical presentation.
               </td>
             </tr>
@@ -168,7 +197,7 @@
           </strong>
           <div class="text-muted small" style="font-size: 11px;">Multi-modality staging scans, tumor dimensions, vascular encasement, and mandatory impression.</div>
         </div>
-        {% if not is_approved %}
+        {% if can_edit %}
         <a href="{% url 'imaging_add' clinical.clinical_id %}" class="btn-access btn-primary-action">
           ➕ Add Imaging Study
         </a>
@@ -185,7 +214,7 @@
               <th>Radiology Findings</th>
               <th style="width: 240px; color: #b00000;">Overall Impression *</th>
               <th style="width: 100px; text-align: center;">Scan File</th>
-              {% if not is_approved %}<th style="width: 90px; text-align: right;">Actions</th>{% endif %}
+              {% if can_edit %}<th style="width: 90px; text-align: right;">Actions</th>{% endif %}
             </tr>
           </thead>
           <tbody>
@@ -209,20 +238,23 @@
                 <span class="text-muted small">—</span>
                 {% endif %}
               </td>
-              {% if not is_approved %}
+              {% if can_edit %}
               <td style="text-align: right;" class="text-nowrap">
                 <a href="{% url 'imaging_edit' clinical.clinical_id i.id %}" class="btn btn-sm btn-outline-secondary py-0 px-1" title="Edit Study">
                   <i class="bi bi-pencil"></i>
                 </a>
-                <a href="{% url 'investigation_delete' 'imaging' i.id %}" class="btn btn-sm btn-outline-danger py-0 px-1 ms-1" onclick="return confirm('Delete this imaging study?');" title="Delete">
-                  <i class="bi bi-trash3"></i>
-                </a>
+                <form method="post" action="{% url 'investigation_delete' 'imaging' i.id %}" class="d-inline" onsubmit="return confirm('Delete this imaging study?');">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-1 ms-1" title="Delete">
+                    <i class="bi bi-trash3"></i>
+                  </button>
+                </form>
               </td>
               {% endif %}
             </tr>
             {% empty %}
             <tr>
-              <td colspan="{% if not is_approved %}7{% else %}6{% endif %}" class="text-center text-muted py-4">
+              <td colspan="{% if can_edit %}7{% else %}6{% endif %}" class="text-center text-muted py-4">
                 No diagnostic imaging studies recorded for this clinical presentation.
               </td>
             </tr>
@@ -240,7 +272,7 @@
           </strong>
           <div class="text-muted small" style="font-size: 11px;">Tissue diagnosis, IHC profiling (CD99, Synapto, Desmin, Ki67), and surgical specimen pathology.</div>
         </div>
-        {% if not is_approved %}
+        {% if can_edit %}
         <a href="{% url 'pathology_add' clinical.clinical_id %}" class="btn-access btn-primary-action">
           ➕ Add Pathology Report
         </a>
@@ -257,7 +289,7 @@
               <th>Microscopic & Gross Findings</th>
               <th style="width: 240px; color: #b00000;">Histopathological Diagnosis *</th>
               <th style="width: 100px; text-align: center;">Report</th>
-              {% if not is_approved %}<th style="width: 90px; text-align: right;">Actions</th>{% endif %}
+              {% if can_edit %}<th style="width: 90px; text-align: right;">Actions</th>{% endif %}
             </tr>
           </thead>
           <tbody>
@@ -286,20 +318,23 @@
                 <span class="text-muted small">—</span>
                 {% endif %}
               </td>
-              {% if not is_approved %}
+              {% if can_edit %}
               <td style="text-align: right;" class="text-nowrap">
                 <a href="{% url 'pathology_edit' clinical.clinical_id p.id %}" class="btn btn-sm btn-outline-secondary py-0 px-1" title="Edit Report">
                   <i class="bi bi-pencil"></i>
                 </a>
-                <a href="{% url 'investigation_delete' 'pathology' p.id %}" class="btn btn-sm btn-outline-danger py-0 px-1 ms-1" onclick="return confirm('Delete this pathology report?');" title="Delete">
-                  <i class="bi bi-trash3"></i>
-                </a>
+                <form method="post" action="{% url 'investigation_delete' 'pathology' p.id %}" class="d-inline" onsubmit="return confirm('Delete this pathology report?');">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-1 ms-1" title="Delete">
+                    <i class="bi bi-trash3"></i>
+                  </button>
+                </form>
               </td>
               {% endif %}
             </tr>
             {% empty %}
             <tr>
-              <td colspan="{% if not is_approved %}7{% else %}6{% endif %}" class="text-center text-muted py-4">
+              <td colspan="{% if can_edit %}7{% else %}6{% endif %}" class="text-center text-muted py-4">
                 No pathology or cytology reports recorded for this clinical presentation.
               </td>
             </tr>
@@ -317,7 +352,7 @@
           </strong>
           <div class="text-muted small" style="font-size: 11px;">EWSR1 translocations, MYCN amplification, 1p/11q loss, ALK, BRAF, and targeted therapeutic genomic targets.</div>
         </div>
-        {% if not is_approved %}
+        {% if can_edit %}
         <a href="{% url 'molecular_add' clinical.clinical_id %}" class="btn-access btn-primary-action">
           ➕ Add Molecular Test
         </a>
@@ -334,7 +369,7 @@
               <th>Genomic & Molecular Findings</th>
               <th style="width: 240px; color: #b00000;">Biomarker Interpretation *</th>
               <th style="width: 100px; text-align: center;">Report</th>
-              {% if not is_approved %}<th style="width: 90px; text-align: right;">Actions</th>{% endif %}
+              {% if can_edit %}<th style="width: 90px; text-align: right;">Actions</th>{% endif %}
             </tr>
           </thead>
           <tbody>
@@ -358,20 +393,23 @@
                 <span class="text-muted small">—</span>
                 {% endif %}
               </td>
-              {% if not is_approved %}
+              {% if can_edit %}
               <td style="text-align: right;" class="text-nowrap">
                 <a href="{% url 'molecular_edit' clinical.clinical_id m.id %}" class="btn btn-sm btn-outline-secondary py-0 px-1" title="Edit Test">
                   <i class="bi bi-pencil"></i>
                 </a>
-                <a href="{% url 'investigation_delete' 'molecular' m.id %}" class="btn btn-sm btn-outline-danger py-0 px-1 ms-1" onclick="return confirm('Delete this molecular investigation?');" title="Delete">
-                  <i class="bi bi-trash3"></i>
-                </a>
+                <form method="post" action="{% url 'investigation_delete' 'molecular' m.id %}" class="d-inline" onsubmit="return confirm('Delete this molecular investigation?');">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-1 ms-1" title="Delete">
+                    <i class="bi bi-trash3"></i>
+                  </button>
+                </form>
               </td>
               {% endif %}
             </tr>
             {% empty %}
             <tr>
-              <td colspan="{% if not is_approved %}7{% else %}6{% endif %}" class="text-center text-muted py-4">
+              <td colspan="{% if can_edit %}7{% else %}6{% endif %}" class="text-center text-muted py-4">
                 No molecular or cytogenetic investigations recorded for this clinical presentation.
               </td>
             </tr>
@@ -379,6 +417,194 @@
           </tbody>
         </table>
       </div>
+
+    <!-- TAB 5: UPLOADED PRIOR PATIENT REPORTS (GROUPED BY SECTION) -->
+    {% elif active_tab == 'uploaded' %}
+      <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <div>
+          <strong class="text-dark" style="font-size: 12.5px; color: #003366 !important;">
+            📄 Uploaded Prior Reports &amp; Scans (Grouped by Report Section &bull; Ready for Future AI Parsing)
+          </strong>
+          <div class="text-muted small" style="font-size: 11px;">
+            Documents uploaded by Front Desk, Nursing, or clinicians. Consultants can edit manual file names, move reports between sections (Blood, Imaging, Pathology, Discharge Summary, etc.), and add clinical notes.
+          </div>
+        </div>
+        {% if role_perms.can_register_patient or can_edit_reports %}
+        <button type="button" class="btn-access btn-primary-action" data-bs-toggle="modal" data-bs-target="#modalUploadReportHub">
+          ➕ Upload New Report
+        </button>
+        {% endif %}
+      </div>
+
+      {% for sec in uploaded_report_sections %}
+      <div class="mb-3" style="border: 1px solid #bfae95; border-radius: 4px; overflow: hidden;">
+        <div class="d-flex justify-content-between align-items-center px-3 py-2" style="background: #e6dac8; border-bottom: 1px solid #bfae95;">
+          <strong style="color: #003366; font-size: 12.5px;">
+            <i class="bi bi-folder2-open me-1"></i> {{ sec.report_type.name }}
+          </strong>
+          <span class="badge bg-white text-dark border">{{ sec.reports|length }} file(s)</span>
+        </div>
+        <table class="access-table mb-0">
+          <thead>
+            <tr>
+              <th style="width: 240px;">Manual File Name / Title</th>
+              <th>Clinical Summary / Notes</th>
+              <th style="width: 110px;">Size &amp; Format</th>
+              <th style="width: 140px;">AI / OCR Status</th>
+              <th style="width: 160px;">Uploaded By / On</th>
+              <th style="width: 160px; text-align: right;">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for rep in sec.reports %}
+            <tr>
+              <td>
+                <a href="{{ rep.file.url }}" target="_blank" rel="noopener noreferrer" class="fw-bold text-decoration-none d-inline-flex align-items-center gap-1" style="color: #003366;" title="Open file in new tab">
+                  <span>{{ rep.title }}</span>
+                  <i class="bi bi-box-arrow-up-right" style="font-size: 0.7rem;"></i>
+                </a>
+                {% if rep.original_filename and rep.original_filename != rep.title %}
+                <div class="text-muted" style="font-size: 10.5px;">Orig: {{ rep.original_filename }}</div>
+                {% endif %}
+              </td>
+              <td>{{ rep.notes|default:"—"|linebreaksbr }}</td>
+              <td class="text-nowrap">
+                <span class="badge bg-light text-dark border">{{ rep.file_size_display }}</span>
+                {% if rep.is_pdf %}<span class="badge bg-danger-subtle text-danger border">PDF</span>
+                {% elif rep.is_image %}<span class="badge bg-primary-subtle text-primary border">IMG</span>{% endif %}
+              </td>
+              <td>
+                <span class="badge bg-secondary-subtle text-dark border">{{ rep.get_ocr_status_display }}</span>
+              </td>
+              <td class="small text-muted">
+                <div>{{ rep.uploaded_by|default:"—" }}</div>
+                <div>{{ rep.uploaded_on|date:"d-M-Y H:i" }}</div>
+              </td>
+              <td style="text-align: right;" class="text-nowrap">
+                <a href="{{ rep.file.url }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-primary py-0 px-2" title="Open Uploaded File in New Tab">
+                  <i class="bi bi-eye me-1"></i> View
+                </a>
+                {% if can_edit_reports %}
+                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 ms-1"
+                        onclick="openHubEditReportModal({{ rep.id }}, '{{ rep.title|escapejs }}', {{ rep.report_type_id }}, '{{ rep.notes|escapejs }}')"
+                        title="Edit File Name / Move Section">
+                  <i class="bi bi-pencil"></i>
+                </button>
+                <form method="post" action="{% url 'uploaded_report_delete' rep.id %}" class="d-inline" onsubmit="return confirm('Remove this uploaded report?');">
+                  {% csrf_token %}
+                  <input type="hidden" name="next_url" value="{% url 'investigations_hub' clinical.clinical_id %}?tab=uploaded">
+                  <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-1 ms-1" title="Remove Report">
+                    <i class="bi bi-trash3"></i>
+                  </button>
+                </form>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% empty %}
+      <div class="text-center text-muted py-4 border rounded bg-light">
+        No uploaded patient reports found for this patient yet. Front Desk, Nursing, or clinicians can upload JPG, PNG, or PDF documents here or on registration.
+      </div>
+      {% endfor %}
+
+      <!-- Upload Modal inside Hub -->
+      {% if role_perms.can_register_patient or can_edit_reports %}
+      <div class="modal fade" id="modalUploadReportHub" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+          <div class="modal-content">
+            <form method="post" action="{% url 'uploaded_report_add' patient.mr_no %}" enctype="multipart/form-data">
+              {% csrf_token %}
+              <input type="hidden" name="clinical_id" value="{{ clinical.clinical_id }}">
+              <input type="hidden" name="next_url" value="{% url 'investigations_hub' clinical.clinical_id %}?tab=uploaded">
+              <div class="modal-header bg-light py-2">
+                <h6 class="modal-title fw-bold"><i class="bi bi-file-earmark-arrow-up text-primary me-1"></i> Upload Prior Patient Report</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+              </div>
+              <div class="modal-body p-3">
+                <div class="small text-muted mb-2">Accepted formats: JPG, PNG, PDF. Large JPG/PNG files are automatically compressed cleanly.</div>
+                <div class="mb-2">
+                  <label class="form-label-compact">Report File *</label>
+                  <input type="file" name="report_files" accept=".jpg,.jpeg,.png,.pdf" class="form-control form-control-sm" required>
+                </div>
+                <div class="mb-2">
+                  <label class="form-label-compact">Manual File Name / Title</label>
+                  <input type="text" name="report_titles" class="form-control form-control-sm" placeholder="e.g. Outside Pathology Review">
+                </div>
+                <div class="mb-2">
+                  <label class="form-label-compact">Report Section (Category) *</label>
+                  <select name="report_types" class="form-select form-select-sm" required>
+                    {% for rt in report_types %}
+                    <option value="{{ rt.id }}">{{ rt.name }}</option>
+                    {% endfor %}
+                  </select>
+                </div>
+                <div>
+                  <label class="form-label-compact">Notes (Optional)</label>
+                  <input type="text" name="report_notes" class="form-control form-control-sm" placeholder="Short summary">
+                </div>
+              </div>
+              <div class="modal-footer py-1">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-primary btn-sm fw-semibold">Upload &amp; Save</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+      {% endif %}
+
+      {% if can_edit_reports %}
+      <div class="modal fade" id="modalEditReportHub" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+          <div class="modal-content">
+            <form method="post" id="formEditReportHub" action="">
+              {% csrf_token %}
+              <input type="hidden" name="next_url" value="{% url 'investigations_hub' clinical.clinical_id %}?tab=uploaded">
+              <div class="modal-header bg-light py-2">
+                <h6 class="modal-title fw-bold"><i class="bi bi-pencil-square text-primary me-1"></i> Edit Uploaded Report &amp; Section</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+              </div>
+              <div class="modal-body p-3">
+                <div class="mb-2">
+                  <label class="form-label-compact">Manual File Name / Title *</label>
+                  <input type="text" name="title" id="hub_edit_rep_title" class="form-control form-control-sm" required>
+                </div>
+                <div class="mb-2">
+                  <label class="form-label-compact">Report Section (Category) *</label>
+                  <select name="report_type_id" id="hub_edit_rep_type" class="form-select form-select-sm" required>
+                    {% for rt in report_types %}
+                    <option value="{{ rt.id }}">{{ rt.name }}</option>
+                    {% endfor %}
+                  </select>
+                </div>
+                <div>
+                  <label class="form-label-compact">Clinical Summary / Notes</label>
+                  <textarea name="notes" id="hub_edit_rep_notes" class="form-control form-control-sm" rows="2"></textarea>
+                </div>
+              </div>
+              <div class="modal-footer py-1">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-primary btn-sm fw-semibold">Save Changes</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+      <script>
+      function openHubEditReportModal(reportId, title, typeId, notes) {
+        const form = document.getElementById('formEditReportHub');
+        if (!form) return;
+        form.action = `/reports/uploaded/${reportId}/edit/`;
+        document.getElementById('hub_edit_rep_title').value = title || '';
+        if (typeId) document.getElementById('hub_edit_rep_type').value = String(typeId);
+        document.getElementById('hub_edit_rep_notes').value = notes || '';
+        new bootstrap.Modal(document.getElementById('modalEditReportHub')).show();
+      }
+      </script>
+      {% endif %}
     {% endif %}
 
   </div>

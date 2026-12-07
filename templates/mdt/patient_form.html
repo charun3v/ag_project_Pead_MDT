@@ -17,9 +17,24 @@
       </div>
       
       <div class="card-body p-3">
-        <form method="post">
+        <form method="post" enctype="multipart/form-data" id="patientForm">
           {% csrf_token %}
           
+          <!-- Duplicate Patient Detection Warning Alert (NIST Root Cause 1A.7) -->
+          <div id="duplicatePatientAlert" class="alert alert-warning border-warning shadow-sm py-2 px-3 mb-3" style="display: none;">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <div class="d-flex align-items-center gap-2">
+                <i class="bi bi-exclamation-triangle-fill text-danger fs-5"></i>
+                <div>
+                  <strong class="text-danger">Duplicate MR Number Detected</strong>
+                  <div class="small text-dark">A patient with this exact Medical Record Number already exists in the system (<span id="dupCount" class="badge bg-danger text-white">1 match</span>):</div>
+                </div>
+              </div>
+              <button type="button" class="btn-close" onclick="dismissDuplicateAlert()" aria-label="Close"></button>
+            </div>
+            <div id="dupList" class="mt-2 d-flex flex-column gap-2"></div>
+          </div>
+
           <!-- Primary Demographics Section -->
           <div class="bg-light p-2 rounded mb-3 border">
             <h6 class="text-primary fw-bold mb-2 pb-1 border-bottom" style="font-size: 0.85rem;">
@@ -47,33 +62,6 @@
                 <div class="text-muted mt-1 small" style="font-size: 0.73rem;">
                   Age: <strong id="calc_age" class="text-primary">{% if patient %}{{ patient.format_age }}{% else %}—{% endif %}</strong>
                 </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Oncology Details Section -->
-          <div class="bg-light p-2 rounded mb-3 border">
-            <h6 class="text-primary fw-bold mb-2 pb-1 border-bottom" style="font-size: 0.85rem;">
-              <i class="bi bi-bandaid me-1"></i> Oncology Baseline & Presentation Site
-            </h6>
-            
-            <div class="row g-2">
-              <div class="col-12 col-md-6">
-                <label class="form-label-compact" for="{{ form.diagnosis.id_for_label }}">Registered Diagnosis</label>
-                {{ form.diagnosis }}
-              </div>
-              <div class="col-6 col-md-4">
-                <label class="form-label-compact" for="{{ form.primary_treatment_site.id_for_label }}">Primary Treatment Site</label>
-                {{ form.primary_treatment_site }}
-                <datalist id="primary_sites_list">
-                  {% for s in primary_sites %}
-                    <option value="{{ s.site }}">
-                  {% endfor %}
-                </datalist>
-              </div>
-              <div class="col-6 col-md-2">
-                <label class="form-label-compact" for="{{ form.laterality.id_for_label }}">Laterality</label>
-                {{ form.laterality }}
               </div>
             </div>
           </div>
@@ -127,15 +115,86 @@
             {{ form.notes }}
           </div>
 
+          <!-- Previous Patient Reports Upload (JPG/PNG/PDF - Front Desk / Nurse / Clinician) -->
+          <div class="bg-light p-2 rounded mb-3 border border-primary-subtle">
+            <div class="d-flex justify-content-between align-items-center mb-2 pb-1 border-bottom">
+              <div>
+                <h6 class="text-primary fw-bold mb-0" style="font-size: 0.85rem;">
+                  <i class="bi bi-file-earmark-arrow-up me-1"></i> Previous Patient Reports &amp; Scans (Optional — JPG / PNG / PDF)
+                </h6>
+                <div class="text-muted" style="font-size: 0.72rem;">
+                  Upload prior discharge summaries, lab reports, imaging scans, or pathology PDFs. Large JPG/PNG files are automatically compressed cleanly and stored for clinical review &amp; future AI parsing.
+                </div>
+              </div>
+              <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 fw-semibold" onclick="addPatientReportRow()">
+                <i class="bi bi-plus-lg me-1"></i> Add Another File
+              </button>
+            </div>
+
+            <div id="reportUploadRows" class="d-flex flex-column gap-2">
+              <div class="row g-2 align-items-end report-upload-row bg-white p-2 rounded border">
+                <div class="col-12 col-md-4">
+                  <label class="form-label-compact mb-1">Report File (JPG, PNG, PDF)</label>
+                  <input type="file" name="report_files" accept=".jpg,.jpeg,.png,.pdf" class="form-control form-control-sm">
+                </div>
+                <div class="col-12 col-md-4">
+                  <label class="form-label-compact mb-1">Manual File Name / Title</label>
+                  <input type="text" name="report_titles" class="form-control form-control-sm" placeholder="e.g. Outside MRI Brain 14-Nov-2026">
+                </div>
+                <div class="col-10 col-md-3">
+                  <label class="form-label-compact mb-1">Report Type</label>
+                  <select name="report_types" class="form-select form-select-sm report-type-select">
+                    {% for rt in report_types %}
+                    <option value="{{ rt.id }}">{{ rt.name }}</option>
+                    {% endfor %}
+                  </select>
+                </div>
+                <div class="col-2 col-md-1 text-end">
+                  <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 remove-report-row" onclick="removePatientReportRow(this)" title="Clear / Remove Row" disabled>
+                    <i class="bi bi-x-lg"></i>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {% if existing_reports %}
+            <div class="mt-2 pt-2 border-top">
+              <div class="small fw-bold text-dark mb-1">Already Uploaded Reports ({{ existing_reports|length }}):</div>
+              <div class="table-responsive">
+                <table class="table table-sm table-bordered bg-white mb-0" style="font-size: 0.76rem;">
+                  <thead class="table-light">
+                    <tr><th>Report Type</th><th>Manual File Name</th><th>Size</th><th>Uploaded By</th><th>File</th></tr>
+                  </thead>
+                  <tbody>
+                    {% for rep in existing_reports %}
+                    <tr>
+                      <td><span class="badge bg-info-subtle text-dark border">{{ rep.report_type.name }}</span></td>
+                      <td class="fw-semibold">
+                        <a href="{{ rep.file.url }}" target="_blank" rel="noopener noreferrer" class="text-primary text-decoration-none">
+                          {{ rep.title }} <i class="bi bi-box-arrow-up-right ms-1" style="font-size: 0.68rem;"></i>
+                        </a>
+                      </td>
+                      <td>{{ rep.file_size_display }}</td>
+                      <td>{{ rep.uploaded_by }} ({{ rep.uploaded_on|date:"d-M-Y" }})</td>
+                      <td><a href="{{ rep.file.url }}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size: 0.7rem;">Open</a></td>
+                    </tr>
+                    {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            {% endif %}
+          </div>
+
           <!-- Form Action Buttons -->
           <div class="d-flex justify-content-between align-items-center pt-2 border-top">
             <div class="d-flex gap-2">
               <a href="{% if patient %}{% url 'patient_search' %}?mr={{ patient.mr_no }}{% else %}{% url 'dashboard' %}{% endif %}" class="btn btn-outline-secondary btn-sm px-3">
                 <i class="bi bi-x-circle me-1"></i> Cancel
               </a>
-              {% if patient and user.is_superuser or patient and user.profile.role == 'Admin' or patient and user.profile.role == 'SubAdmin' %}
-              <a href="{% url 'patient_delete' patient.mr_no %}" class="btn btn-outline-danger btn-sm px-3">
-                <i class="bi bi-trash3 me-1"></i> Delete Patient
+              {% if patient and user_is_admin %}
+              <a href="{% url 'patient_delete' patient.mr_no %}" class="btn btn-danger btn-sm px-3 fw-bold">
+                <i class="bi bi-trash3-fill me-1"></i> Archive / Delete Patient
               </a>
               {% endif %}
             </div>
@@ -148,4 +207,162 @@
     </div>
   </div>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let dupCheckTimeout = null;
+let hasCriticalDuplicate = false;
+let alertDismissedByUser = false;
+
+function dismissDuplicateAlert() {
+  alertDismissedByUser = true;
+  const alertEl = document.getElementById('duplicatePatientAlert');
+  if (alertEl) alertEl.style.display = 'none';
+}
+
+function checkDuplicatePatient() {
+  if (alertDismissedByUser) return;
+  const mrInput = document.getElementById('id_mr_no');
+  const mrNo = mrInput ? mrInput.value.trim() : '';
+  const currentMrNo = "{{ patient.mr_no|default:'' }}";
+
+  // Only check if at least 2 characters in MR Number
+  if (!mrNo || mrNo.length < 2) {
+    const alertEl = document.getElementById('duplicatePatientAlert');
+    if (alertEl) alertEl.style.display = 'none';
+    hasCriticalDuplicate = false;
+    return;
+  }
+
+  const params = new URLSearchParams({
+    mr_no: mrNo,
+    current_mr_no: currentMrNo
+  });
+
+  fetch(`{% url 'api_check_duplicate_patient' %}?${params.toString()}`)
+    .then(res => res.json())
+    .then(data => {
+      const alertEl = document.getElementById('duplicatePatientAlert');
+      const dupCount = document.getElementById('dupCount');
+      const dupList = document.getElementById('dupList');
+      if (!alertEl || !dupCount || !dupList) return;
+
+      if (data.duplicates_found && data.matches && data.matches.length > 0) {
+        dupCount.textContent = `${data.count} match${data.count === 1 ? '' : 'es'}`;
+        dupList.innerHTML = '';
+        hasCriticalDuplicate = true;
+
+        data.matches.forEach(m => {
+          const card = document.createElement('div');
+          card.className = 'p-2 rounded bg-white border border-danger-subtle d-flex flex-wrap justify-content-between align-items-center gap-2';
+
+          const infoDiv = document.createElement('div');
+
+          const exactBadge = document.createElement('span');
+          exactBadge.className = 'badge bg-danger text-white me-1';
+          exactBadge.style.fontSize = '0.72rem';
+          exactBadge.textContent = 'Exact MR Registered';
+          infoDiv.appendChild(exactBadge);
+
+          const nameStrong = document.createElement('strong');
+          nameStrong.className = 'text-primary me-2';
+          nameStrong.textContent = m.name || '';
+          infoDiv.appendChild(nameStrong);
+
+          const mrBadge = document.createElement('span');
+          mrBadge.className = 'badge bg-light text-dark border me-1';
+          mrBadge.textContent = `MR: ${m.mr_no || ''}`;
+          infoDiv.appendChild(mrBadge);
+
+          const sexBadge = document.createElement('span');
+          sexBadge.className = 'badge bg-light text-secondary border me-1';
+          sexBadge.textContent = m.sex || '';
+          infoDiv.appendChild(sexBadge);
+
+          const dobSpan = document.createElement('span');
+          dobSpan.className = 'small text-muted me-2';
+          dobSpan.textContent = `DOB: ${m.date_of_birth || '—'} (${m.age || ''})`;
+          infoDiv.appendChild(dobSpan);
+
+          if (m.phone && m.phone !== '—') {
+            const phoneSpan = document.createElement('span');
+            phoneSpan.className = 'small text-muted';
+            phoneSpan.textContent = `Phone: ${m.phone}`;
+            infoDiv.appendChild(phoneSpan);
+          }
+
+          const actionDiv = document.createElement('div');
+          const link = document.createElement('a');
+          link.href = m.search_url || '#';
+          link.target = '_blank';
+          link.className = 'btn btn-outline-primary btn-sm py-0 px-2 fw-semibold';
+          link.style.fontSize = '0.72rem';
+          link.title = 'View existing patient file in new tab';
+          link.textContent = 'View Existing Chart';
+          actionDiv.appendChild(link);
+
+          card.appendChild(infoDiv);
+          card.appendChild(actionDiv);
+          dupList.appendChild(card);
+        });
+
+        alertEl.style.display = 'block';
+        alertDismissedByUser = false;
+      } else {
+        alertEl.style.display = 'none';
+        hasCriticalDuplicate = false;
+      }
+    })
+    .catch(err => console.error('Duplicate check error:', err));
+}
+
+function addPatientReportRow() {
+  const container = document.getElementById('reportUploadRows');
+  if (!container) return;
+  const firstRow = container.querySelector('.report-upload-row');
+  if (!firstRow) return;
+  const clone = firstRow.cloneNode(true);
+  const fileInput = clone.querySelector('input[type="file"]');
+  const titleInput = clone.querySelector('input[name="report_titles"]');
+  const removeBtn = clone.querySelector('.remove-report-row');
+  if (fileInput) fileInput.value = '';
+  if (titleInput) titleInput.value = '';
+  if (removeBtn) removeBtn.disabled = false;
+  container.appendChild(clone);
+}
+
+function removePatientReportRow(btn) {
+  const container = document.getElementById('reportUploadRows');
+  const row = btn.closest('.report-upload-row');
+  if (container && row && container.querySelectorAll('.report-upload-row').length > 1) {
+    row.remove();
+  }
+}
+
+function debouncedDupCheck() {
+  clearTimeout(dupCheckTimeout);
+  dupCheckTimeout = setTimeout(checkDuplicatePatient, 300);
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+  const mrEl = document.getElementById('id_mr_no') || document.querySelector('input[name="mr_no"]');
+  if (mrEl) {
+    mrEl.addEventListener('input', debouncedDupCheck);
+    mrEl.addEventListener('change', debouncedDupCheck);
+  }
+
+  const form = document.getElementById('patientForm');
+  if (form) {
+    form.addEventListener('submit', function(e) {
+      if (hasCriticalDuplicate) {
+        const confirmSubmit = confirm('⚠️ Warning: A patient with this exact MR Number already exists in the system. Submitting may cause a conflict. Are you sure you want to proceed?');
+        if (!confirmSubmit) {
+          e.preventDefault();
+        }
+      }
+    });
+  }
+});
+</script>
 {% endblock %}

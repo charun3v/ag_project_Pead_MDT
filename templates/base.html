@@ -11,10 +11,13 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   
   <!-- Custom Compact Clinical & Access Workstation Theme CSS -->
-  <link rel="stylesheet" href="/static/css/compact_clinical.css">
+  <link rel="stylesheet" href="/static/css/compact_clinical.css?v=2.5.4">
   {% block extra_head %}{% endblock %}
+  {% block extra_css %}{% endblock %}
 </head>
 <body>
+  <!-- GIGW 3.0 / WCAG 2.1 AA Skip to Main Content Link -->
+  <a href="#mainContent" class="skip-link no-print">Skip to main content</a>
 
   <!-- Top Institutional Access Header (Thick Header Bar - Scheduler Design) -->
   <header class="access-app-header no-print">
@@ -53,14 +56,19 @@
     <a href="{% url 'dashboard' %}" class="action-ribbon-btn {% if request.resolver_match.url_name == 'dashboard' %}btn-highlight{% endif %}">
       <i class="bi bi-speedometer2"></i> Dashboard
     </a>
+    {% if role_perms.can_register_patient %}
     <a href="{% url 'patient_create' %}" class="action-ribbon-btn {% if request.resolver_match.url_name == 'patient_create' %}btn-highlight{% endif %}">
       <i class="bi bi-person-plus-fill"></i> Register Patient
     </a>
+    {% endif %}
     <a href="{% url 'patient_search' %}" class="action-ribbon-btn {% if request.resolver_match.url_name == 'patient_search' %}btn-highlight{% endif %}">
       <i class="bi bi-search"></i> Search Patients
     </a>
+    <a href="{% url 'mdt_by_date' %}" class="action-ribbon-btn {% if request.resolver_match.url_name == 'mdt_by_date' or request.resolver_match.url_name == 'mdt_schedule_settings' %}btn-highlight{% endif %}" title="Search & Review MDT Cases by Meeting Date">
+      <i class="bi bi-calendar-week-fill text-primary"></i> MDT by Date
+    </a>
 
-    {% if user.is_superuser or user.profile.role == 'Admin' or user.profile.role == 'SubAdmin' %}
+    {% if user_is_admin %}
     <span style="color: #888; margin: 0 4px;">|</span>
     <a href="{% url 'lookup_manager' %}" class="action-ribbon-btn {% if 'lookup' in request.resolver_match.url_name or request.resolver_match.url_name == 'manage_purposes' %}btn-highlight{% endif %}" title="Centralized Clinical Dropdowns & Reference Tables">
       <i class="bi bi-tags-fill"></i> Reference Lookups
@@ -73,6 +81,9 @@
     </a>
     <a href="{% url 'audit_log_view' %}" class="action-ribbon-btn {% if request.resolver_match.url_name == 'audit_log_view' %}btn-highlight{% endif %}">
       <i class="bi bi-shield-lock-fill"></i> Audit Trail
+    </a>
+    <a href="{% url 'backup_manager' %}" class="action-ribbon-btn {% if 'backup' in request.resolver_match.url_name %}btn-highlight{% endif %}" title="One-Click Automated Database Backup & Restore">
+      <i class="bi bi-database-fill-gear"></i> Backup & Restore
     </a>
     <a href="/admin/" target="_blank" class="action-ribbon-btn">
       <i class="bi bi-gear-fill"></i> Django Admin ↗
@@ -104,7 +115,7 @@
   </div>
 
   <!-- Main Body Content -->
-  <main class="container-fluid py-2">
+  <main id="mainContent" class="container-fluid py-2">
     {% block content %}{% endblock %}
   </main>
 
@@ -118,7 +129,7 @@
   <!-- Sortable JS for Drag-and-Drop Reordering -->
   <script src="/static/js/sortable.min.js"></script>
   <!-- Custom Compact Clinical JS -->
-  <script src="/static/js/compact_clinical.js"></script>
+  <script src="/static/js/compact_clinical.js?v=2.4.0"></script>
   {% block extra_js %}{% endblock %}
 </body>
 </html>

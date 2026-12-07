@@ -3,112 +3,276 @@
 {% block title %}Clinical Presentation #{{ clinical.clinical_id|default:"New" }} — {{ patient.name }}{% endblock %}
 
 {% block content %}
-<!-- Patient Demographics Header Card -->
-<div class="patient-banner shadow-sm py-2 px-3 mb-2">
-  <div class="d-flex flex-wrap justify-content-between align-items-center">
-    <div>
-      <span class="fs-6 fw-bold text-white me-2"><i class="bi bi-person-fill"></i> {{ patient.name }}</span>
-      <span class="badge bg-white text-primary me-2">MR: {{ patient.mr_no }}</span>
-      <span class="badge bg-light text-dark me-2">{{ patient.get_sex_display }}</span>
-      <span class="banner-detail"><i class="bi bi-calendar3 me-1"></i>DOB: <strong>{{ patient.date_of_birth|date:"d-M-Y" }}</strong></span>
-      <span class="banner-detail"><i class="bi bi-hourglass-split me-1"></i>Age: <strong>{{ patient.format_age }}</strong></span>
-      <span class="banner-detail"><i class="bi bi-bandaid me-1"></i>Reg Diag: <strong>{{ patient.diagnosis|default:"—" }}</strong></span>
+<!-- Persistent Sticky Patient Demographics & Action Header (NIST.GCR.15-996 #24 & GIGW 3.0) -->
+<div class="patient-banner sticky-patient-header py-2 px-3 mb-2" id="stickyPatientHeader" style="position: -webkit-sticky; position: sticky; top: 0; z-index: 1025;">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div class="d-flex align-items-center flex-wrap gap-2">
+      <span style="font-size: 1.15rem; font-weight: 800; color: #ffffff;"><i class="bi bi-person-fill me-1"></i>{{ patient.name }}</span>
+      <span class="text-white-50">|</span>
+      <span style="font-size: 1.15rem; font-weight: 800; color: #ffffff;">MR No: {{ patient.mr_no }}</span>
+      <span class="banner-detail ms-2 text-white"><i class="bi bi-gender-ambiguous me-1"></i>{{ patient.get_sex_display }}</span>
+      <span class="banner-detail text-white"><i class="bi bi-calendar3 me-1"></i>DOB: <strong>{{ patient.date_of_birth|date:"d-M-Y" }}</strong></span>
+      <span class="banner-detail text-white"><i class="bi bi-hourglass-split me-1"></i>Age: <strong>{{ patient.format_age }}</strong></span>
+      <span class="banner-detail text-white"><i class="bi bi-bandaid me-1"></i>Diag: <strong>{{ clinical.diagnosis|default:patient.diagnosis|default:"—" }}</strong></span>
     </div>
-    <div class="mt-1 mt-md-0 d-flex align-items-center gap-2">
-      <span class="badge {% if clinical.status == 'Approved' %}bg-success text-white{% else %}bg-warning text-dark{% endif %} p-1 px-2" style="font-size: 0.76rem;">
+    <div class="d-flex align-items-center gap-2">
+      <span class="badge {% if clinical.status == 'Approved' %}bg-success text-white{% else %}bg-secondary text-white{% endif %} p-1 px-2" style="font-size: 0.76rem;">
         Status: {{ clinical.status|default:"Draft" }}
       </span>
       {% if clinical.mdt_id %}
-      <span class="badge bg-light text-primary border p-1 px-2 fw-bold" style="font-size: 0.76rem;">
-        MDT ID: {{ clinical.mdt_id }}
+      <span class="banner-detail text-white" style="font-size: 0.88rem;">
+        MDT ID: <strong>{{ clinical.mdt_id }}</strong>
       </span>
       {% endif %}
+
+      <!-- Persistent Quick Actions on Sticky Header -->
+      <button type="button" class="btn btn-info btn-sm py-0 px-2 fw-bold text-white shadow-sm" data-bs-toggle="modal" data-bs-target="#modalShowUploadedFiles" title="Show uploaded patient reports &amp; change report tags">
+        <i class="bi bi-folder2-open me-1"></i> Show Uploaded ({{ uploaded_reports|length|default:0 }})
+      </button>
+      {% if is_new or is_editable and not clinical.is_finalized %}
+        <button type="button" class="btn btn-light btn-sm py-0 px-2 fw-bold text-primary shadow-sm" onclick="triggerSaveForm()" title="Save Draft (Shortcut: Ctrl+S)">
+          <i class="bi bi-save me-1"></i> Quick Save <span class="kbd-shortcut">Ctrl+S</span>
+        </button>
+      {% elif clinical.is_finalized %}
+        <a href="{% url 'report_clinical_summary' clinical.clinical_id %}" target="_blank" class="btn btn-light btn-sm py-0 px-2 fw-semibold text-primary shadow-sm" title="Print/View Summary (Shortcut: Alt+P)">
+          <i class="bi bi-printer me-1"></i> Print Summary <span class="kbd-shortcut">Alt+P</span>
+        </a>
+      {% endif %}
+      <a href="{% url 'patient_search' %}?q={{ patient.mr_no }}" class="btn btn-outline-light btn-sm py-0 px-2 btn-back-patient" title="Back to Patient (Shortcut: Alt+B)">
+        <i class="bi bi-arrow-left me-1"></i> Patient <span class="kbd-shortcut">Alt+B</span>
+      </a>
     </div>
   </div>
 </div>
 
-<form method="post" id="clinicalForm">
+<form method="post" enctype="multipart/form-data" id="clinicalForm" onkeydown="if((event.key==='Enter'||event.keyCode===13)&&event.target.tagName==='INPUT'&&event.target.type!=='submit'){event.preventDefault();return false;}" onkeypress="if((event.key==='Enter'||event.keyCode===13)&&event.target.tagName==='INPUT'&&event.target.type!=='submit'){event.preventDefault();return false;}">
   {% csrf_token %}
   
-  <!-- 1. Top Section: Clinical Presentation & History (Full Width) -->
+  {% if prev_clinical %}
+  <div class="row g-2 mb-2">
+    <!-- Left Column: New Clinical Presentation Entry Form -->
+    <div class="col-12 col-xl-7">
+  {% endif %}
+
+  <!-- 1. Top Section: Clinical Presentation & History -->
   <div class="card card-clinical mb-2">
     <div class="card-header bg-light py-1 d-flex justify-content-between align-items-center">
       <strong><i class="bi bi-file-earmark-medical text-primary me-1"></i> Clinical Presentation & History</strong>
-      <span class="small text-muted">Episode #{{ clinical.clinical_id|default:"New" }}</span>
+      <div class="d-flex align-items-center gap-2">
+        <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 fw-semibold" style="font-size: 0.72rem;" data-bs-toggle="modal" data-bs-target="#modalShowUploadedFiles">
+          <i class="bi bi-file-earmark-medical me-1"></i> Show Uploaded Reports ({{ uploaded_reports|length|default:0 }})
+        </button>
+        <span class="small text-muted">
+          {% if is_followup %}
+            <span class="badge bg-primary text-white me-1">Follow-up Episode</span> (Ref: Prev #{{ prev_clinical.clinical_id }})
+          {% else %}
+            Episode #{{ clinical.clinical_id|default:"New" }}
+          {% endif %}
+        </span>
+      </div>
     </div>
     <div class="card-body p-2">
       
-      <!-- Locked Alert if Past 17:00 -->
-      {% if lock_info.is_locked %}
-      <div class="alert alert-warning py-2 px-3 small d-flex align-items-center justify-content-between mb-2">
+      <!-- Locked Alert if Past 17:00 or MDT Finalized -->
+      {% if lock_info.is_locked or clinical.is_finalized %}
+      <div class="alert {% if clinical.is_finalized %}alert-success{% else %}alert-warning{% endif %} py-2 px-3 small d-flex align-items-center justify-content-between mb-2">
         <div>
-          <i class="bi bi-lock-fill text-danger me-1"></i>
-          <strong>Clinical Details Locked:</strong> This case was scheduled for MDT on <strong>{{ clinical.date_mdt_planned|date:"d-M-Y" }}</strong>. Editing closed at 17:00 hrs on that date.
-          {% if is_admin %}
-            <span class="badge bg-danger ms-1">Admin Override Active</span>
+          <i class="bi bi-lock-fill {% if clinical.is_finalized %}text-success{% else %}text-danger{% endif %} me-1"></i>
+          {% if clinical.is_finalized %}
+            <strong>Clinical Record Finalized:</strong> MDT has been conducted and approved for this episode. Clinical presentation is locked.
           {% else %}
-            <span>Only Administrators can edit locked cases directly. Click <strong>Re-schedule MDT</strong> below to set a new date and reopen editing.</span>
+            <strong>Clinical Details Locked:</strong> This case was scheduled for MDT on <strong>{{ clinical.date_mdt_planned|date:"d-M-Y" }}</strong>. Editing closed at {{ lock_info.lock_time_str|default:"17:00" }} hrs on that date.
+            {% if user_is_admin %}
+              <span class="badge bg-danger ms-1">Admin Override Active</span>
+            {% elif role_perms.can_reschedule_mdt %}
+              <span>Click <strong>Re-schedule MDT</strong> to set a new date (reason mandatory) and reopen editing.</span>
+            {% else %}
+              <span>Only Consultants, Residents, or Administrators may reschedule a locked MDT.</span>
+            {% endif %}
           {% endif %}
         </div>
-        {% if not is_admin %}
+        {% if not clinical.is_finalized and not user_is_admin and role_perms.can_reschedule_mdt %}
         <button type="button" class="btn btn-warning btn-sm py-0 px-2 fw-semibold" data-bs-toggle="modal" data-bs-target="#modalRescheduleInline">
           <i class="bi bi-calendar-event me-1"></i> Re-schedule MDT
         </button>
+        {% elif clinical.is_finalized %}
+        <a href="{% url 'clinical_create_followup' patient.mr_no clinical.clinical_id %}" class="btn btn-primary btn-sm py-0 px-2 fw-semibold">
+          <i class="bi bi-arrow-repeat me-1"></i> Add Follow-up MDT
+        </a>
         {% endif %}
       </div>
       {% endif %}
 
-      <!-- Diagnosis & Stage -->
+      <!-- Oncologic Diagnosis & Gynae Multi-Diagnosis Support (Widths <= 30% of screen) -->
+      <div class="p-2 mb-2 rounded bg-light border border-primary-subtle" style="max-width: 600px;">
+        <div class="d-flex justify-content-between align-items-center mb-1">
+          <label class="form-label-compact mb-0 fw-bold text-primary">
+            <i class="bi bi-bullseye me-1"></i> Oncologic Diagnosis & Staging (Gynae Architecture)
+          </label>
+          <a href="{% url 'diagnosis_detail' patient.mr_no %}?next_url={{ request.get_full_path|urlencode }}" class="btn btn-outline-primary btn-sm py-0 px-2 fw-semibold" style="font-size: 0.72rem;" title="Manage patient oncology diagnoses, histological types, and grades">
+            <i class="bi bi-gear-wide-connected me-1"></i> Manage Diagnoses ({{ patient.diagnoses.count }})
+          </a>
+        </div>
+        {% if patient.diagnoses.all %}
+        <div class="d-flex align-items-center gap-2">
+          <select id="select_recorded_diagnosis" class="form-select form-select-sm" style="max-width: 420px;" onchange="loadRecordedDiagnosis(this)">
+            <option value="">-- Or Select from Patient's Recorded Diagnoses --</option>
+            {% for d in patient.diagnoses.all %}
+            <option value="{{ d.diagnosis_description }}" data-category-id="{{ d.disease_category_id|default:'' }}" data-stage="{{ d.stage_text|default:'' }}">
+              {% if d.is_current %}⭐ [Primary]{% else %}#{{ forloop.counter }}{% endif %} {{ d.diagnosis_description }} ({{ d.disease_category.name|default:'Oncology' }})
+            </option>
+            {% endfor %}
+          </select>
+        </div>
+        {% endif %}
+      </div>
+
+      <!-- Disease Category, Primary Diagnosis & Stage (Strictly <= 30% screen width) -->
       <div class="row g-2 mb-2">
-        <div class="col-12 col-md-8">
+        <div class="col-12 col-md-4" style="max-width: 420px;">
+          <div class="d-flex justify-content-between align-items-center">
+            <label class="form-label-compact" for="{{ form.disease_category.id_for_label }}">
+              <i class="bi bi-bookmarks text-primary me-1"></i> Disease Category
+            </label>
+            {% if user_is_admin %}
+            <a href="{% url 'lookup_manager_category' 'disease_category' %}" target="_blank" class="small text-decoration-none text-muted" style="font-size: 0.7rem;" title="Manage Disease Categories in Lookups">
+              <i class="bi bi-gear-fill"></i> Lookups
+            </a>
+            {% endif %}
+          </div>
+          {{ form.disease_category }}
+        </div>
+        <div class="col-12 col-md-4" style="max-width: 420px;">
           <label class="form-label-compact" for="{{ form.diagnosis.id_for_label }}">Current Episode Diagnosis *</label>
           {{ form.diagnosis }}
         </div>
-        <div class="col-12 col-md-4">
+        <div class="col-12 col-md-3" style="max-width: 250px;">
           <label class="form-label-compact" for="{{ form.stage.id_for_label }}">Clinical Stage</label>
           {{ form.stage }}
         </div>
       </div>
 
+      <!-- Additional / Secondary Diagnoses (Strictly <= 30% screen width) -->
+      <div class="row g-2 mb-2">
+        <div class="col-12 col-md-6" style="max-width: 420px;">
+          <label class="form-label-compact" for="{{ form.secondary_diagnoses.id_for_label }}">
+            <i class="bi bi-tags text-secondary me-1"></i> Additional / Secondary Diagnoses
+            <span class="text-muted fw-normal" style="font-size: 0.72rem;">(e.g., secondary neoplasms, concurrent condition)</span>
+          </label>
+          {{ form.secondary_diagnoses }}
+        </div>
+      </div>
+
       <!-- Paediatric Vitals & Auto BSA / BMI Bar (Horizontally Compact: 5-10 chars based on heading) -->
       <div class="d-inline-flex flex-wrap align-items-center gap-3 p-1 px-3 mb-2 rounded bg-light border">
-        <div style="width: 80px;">
+        <div style="min-width: 90px;">
           <label class="form-label-compact mb-0 text-truncate d-block" for="{{ form.height.id_for_label }}">Height (cm)</label>
-          <input type="number" step="0.1" name="height" id="id_height" value="{{ form.height.value|default:'' }}" class="form-control form-control-sm text-center fw-bold px-1" style="width: 80px;" placeholder="cm">
+          <input type="number" step="0.1" min="30" max="220" name="height" id="id_height" value="{{ form.height.value|default:'' }}" class="form-control form-control-sm text-center px-1" style="width: 85px;" placeholder="cm" onkeydown="if(event.key==='Enter'||event.keyCode===13){event.preventDefault();const w=document.getElementById('id_weight');if(w){w.focus();w.select();}return false;}" onkeypress="if(event.key==='Enter'||event.keyCode===13){event.preventDefault();return false;}" {% if not is_editable and not is_new %}disabled readonly{% endif %}>
+          {% if last_height_info and not form.height.value %}
+          <div class="text-muted" style="font-size: 0.65rem; line-height: 1.15;">Last: {{ last_height_info.height }} cm{% if last_height_info.recorded_on %} ({{ last_height_info.recorded_on|date:"d-M-y" }}){% endif %}</div>
+          {% endif %}
         </div>
         <div style="width: 80px;">
           <label class="form-label-compact mb-0 text-truncate d-block" for="{{ form.weight.id_for_label }}">Weight (kg)</label>
-          <input type="number" step="0.1" name="weight" id="id_weight" value="{{ form.weight.value|default:'' }}" class="form-control form-control-sm text-center fw-bold px-1" style="width: 80px;" placeholder="kg">
+          <input type="number" step="0.1" min="0.5" max="200" name="weight" id="id_weight" value="{{ form.weight.value|default:'' }}" class="form-control form-control-sm text-center px-1" style="width: 80px;" placeholder="kg" onkeydown="if(event.key==='Enter'||event.keyCode===13){event.preventDefault();if(window.updateVitals)window.updateVitals();const c=document.getElementById('id_presenting_complaints');if(c){c.focus();}return false;}" onkeypress="if(event.key==='Enter'||event.keyCode===13){event.preventDefault();return false;}" {% if not is_editable and not is_new %}disabled readonly{% endif %}>
         </div>
-        <div style="width: 85px;">
-          <div class="form-label-compact mb-0 text-primary fw-bold text-center">BSA</div>
-          <div class="badge bg-primary text-white py-1 px-1 d-block text-center fs-6" id="calc_bsa" style="width: 85px;">
+        <div style="width: 95px;">
+          <label class="form-label-compact mb-0 text-dark fw-bold text-center d-block">BSA</label>
+          <div class="form-control form-control-sm text-center px-1 bg-light text-dark border" 
+               id="calc_bsa" 
+               style="width: 95px; cursor: help;" 
+               title="Mosteller Formula: BSA (m²) = √([Height (cm) × Weight (kg)] / 3600)"
+               data-bs-toggle="tooltip" 
+               data-bs-placement="top">
             {% if clinical.bsa %}{{ clinical.bsa }} m²{% else %}—{% endif %}
           </div>
         </div>
-        <div style="width: 85px;">
-          <div class="form-label-compact mb-0 text-secondary fw-bold text-center">BMI</div>
-          <div class="badge bg-secondary text-white py-1 px-1 d-block text-center fs-6" id="calc_bmi" style="width: 85px;">
+        <div style="width: 95px;">
+          <label class="form-label-compact mb-0 text-dark fw-bold text-center d-block">BMI</label>
+          <div class="form-control form-control-sm text-center px-1 bg-light text-dark border" 
+               id="calc_bmi" 
+               style="width: 95px; cursor: help;" 
+               title="BMI Formula: Weight (kg) / [Height (m)]²"
+               data-bs-toggle="tooltip" 
+               data-bs-placement="top">
             {% if clinical.bmi %}{{ clinical.bmi }} kg/m²{% else %}—{% endif %}
           </div>
         </div>
       </div>
 
-      <!-- 1. Presenting Complaints & Physical Examination Findings -->
+      <!-- 1. Presenting Complaints & Physical Examination Findings (Max 30% width: <= 420px) -->
       <div class="row g-2 mb-2">
-        <div class="col-12 col-md-6">
+        <div class="col-12 col-md-6" style="max-width: 420px;">
           <label class="form-label-compact" for="{{ form.presenting_complaints.id_for_label }}">Presenting Complaints & History</label>
           {{ form.presenting_complaints }}
         </div>
-        <div class="col-12 col-md-6">
-          <label class="form-label-compact" for="{{ form.examination_findings.id_for_label }}">Physical & Systemic Findings</label>
+        <div class="col-12 col-md-6" style="max-width: 420px;">
+          <label class="form-label-compact" for="{{ form.examination_findings.id_for_label }}">Physical &amp; Systemic Findings</label>
           {{ form.examination_findings }}
         </div>
       </div>
 
-      <!-- 2. Previous Treatment Details (Half as wide) -->
+      <!-- Clinical Examination Photographs Upload & Gallery -->
+      <div class="p-2 mb-2 rounded bg-light border border-secondary-subtle">
+        <div class="d-flex justify-content-between align-items-center mb-1">
+          <label class="form-label-compact mb-0 fw-bold text-dark">
+            <i class="bi bi-camera-fill text-primary me-1"></i> Clinical Examination Pictures
+            <span class="badge bg-primary-subtle text-primary border ms-1">{{ clinical_photos|length|default:0 }}</span>
+          </label>
+          {% if is_editable or is_new %}
+          <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size: 0.72rem;" onclick="addClinicalPhotoRow()">
+            <i class="bi bi-plus-lg me-1"></i> Add Clinical Photo
+          </button>
+          {% endif %}
+        </div>
+
+        {% if is_editable or is_new %}
+        <div id="clinicalPhotoUploadRows" class="d-flex flex-column gap-1 mb-2">
+          <div class="row g-2 align-items-center clinical-photo-row">
+            <div class="col-12 col-md-5" style="max-width: 340px;">
+              <input type="file" name="clinical_photos" accept=".jpg,.jpeg,.png,.webp" class="form-control form-control-sm">
+            </div>
+            <div class="col-10 col-md-5" style="max-width: 340px;">
+              <input type="text" name="clinical_photo_captions" class="form-control form-control-sm" placeholder="Caption / Anatomical label (auto-compressed on save)">
+            </div>
+            <div class="col-2 col-md-2">
+              <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 remove-photo-row" onclick="removeClinicalPhotoRow(this)" disabled>
+                <i class="bi bi-x-lg"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+        {% endif %}
+
+        {% if clinical_photos %}
+        <div class="d-flex flex-wrap gap-2 mt-1">
+          {% for photo in clinical_photos %}
+          <div class="border rounded bg-white p-1 text-center shadow-xs" style="width: 120px;">
+            <a href="{{ photo.image.url }}" target="_blank" rel="noopener noreferrer" title="Open full clinical photograph in new tab">
+              <img src="{{ photo.image.url }}" alt="{{ photo.caption|default:'Clinical photo' }}" style="height: 75px; width: 100%; object-fit: cover; border-radius: 3px;">
+            </a>
+            <div class="small text-truncate fw-semibold mt-1" style="font-size: 0.7rem;" title="{{ photo.caption|default:photo.original_filename }}">
+              {{ photo.caption|default:photo.original_filename|default:"Clinical Photo" }}
+            </div>
+            <div class="d-flex justify-content-between align-items-center mt-1 px-1">
+              <span class="text-muted" style="font-size: 0.64rem;">{{ photo.file_size_display }}</span>
+              {% if is_editable %}
+              <button type="submit" formmethod="post" formaction="{% url 'clinical_photo_delete' photo.id %}" formnovalidate class="btn btn-link text-danger p-0 border-0" style="font-size: 0.72rem;" onclick="return confirm('Remove this clinical photograph?');" title="Remove Photo">
+                <i class="bi bi-trash"></i>
+              </button>
+              {% endif %}
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        {% elif not is_editable and not is_new %}
+        <div class="text-muted small fst-italic">No clinical examination photographs attached.</div>
+        {% endif %}
+      </div>
+
+      <!-- 2. Previous Treatment Details (Max 30% width: <= 420px) -->
       <div class="row g-2 mb-2">
-        <div class="col-12 col-md-6">
+        <div class="col-12 col-md-6" style="max-width: 420px;">
           <label class="form-label-compact" for="{{ form.prev_tx_history.id_for_label }}">Previous Treatment Details</label>
           {{ form.prev_tx_history }}
         </div>
@@ -119,7 +283,9 @@
         <div class="text-secondary small fw-semibold">
           {% if clinical.clinical_id %}
             <span>Episode #{{ clinical.clinical_id }} &bull; Status: 
-              {% if lock_info.is_scheduled %}
+              {% if lock_info.is_finalized or clinical.is_finalized %}
+                <span class="badge bg-success text-white"><i class="bi bi-shield-lock-fill me-1"></i>Finalized (Locked)</span>
+              {% elif lock_info.is_scheduled %}
                 {% if lock_info.deadline_passed %}
                   <span class="badge bg-danger text-white"><i class="bi bi-lock-fill me-1"></i>Locked (17:00 passed)</span>
                 {% else %}
@@ -134,18 +300,204 @@
           {% endif %}
         </div>
         <div class="d-flex gap-2">
-          {% if is_editable %}
-            <button type="submit" name="action" value="save_draft" class="btn btn-outline-primary btn-sm px-3 fw-bold shadow-sm">
-              <i class="bi bi-save me-1"></i> Save Draft
+          {% if is_new or is_editable and not clinical.is_finalized %}
+            <button type="submit" name="action" value="save_draft" tabindex="13" class="btn btn-outline-primary btn-sm px-3 fw-bold shadow-sm" title="Save Draft (Shortcut: Ctrl+S)">
+              <i class="bi bi-save me-1"></i> Save Draft <span class="badge bg-light text-primary border ms-1" style="font-size: 0.65rem;">Ctrl+S</span>
             </button>
           {% else %}
-            <button type="button" class="btn btn-outline-secondary btn-sm px-3" disabled title="Clinical data is locked after 17:00 on {{ clinical.date_mdt_planned|date:'d-M-Y' }}">
+            <button type="button" class="btn btn-outline-secondary btn-sm px-3" disabled title="{% if clinical.is_finalized %}MDT is finalized and locked{% else %}Clinical data is locked after 17:00 on {{ clinical.date_mdt_planned|date:'d-M-Y' }}{% endif %}">
               <i class="bi bi-lock-fill me-1"></i> Save Draft (Locked)
             </button>
           {% endif %}
         </div>
       </div>
 
+    </div>
+  </div>
+
+  {% if prev_clinical %}
+    </div><!-- /.col-xl-7 -->
+
+    <!-- Right Column: Compact Previous MDT Summary with Pre-populate Button -->
+    <div class="col-12 col-xl-5">
+      <div class="card card-clinical mb-2 border-primary shadow-sm h-100">
+        <div class="card-header bg-primary text-white py-1 px-2 d-flex justify-content-between align-items-center">
+          <div class="d-flex align-items-center gap-1">
+            <strong style="font-size: 0.82rem;"><i class="bi bi-clock-history me-1"></i> Previous MDT (Ep #{{ prev_clinical.clinical_id }}) Summary</strong>
+            {% if prev_clinical.mdt_id %}<span class="font-monospace fw-bold text-dark ms-2" style="font-size: 0.78rem;">MDT: {{ prev_clinical.mdt_id }}</span>{% endif %}
+          </div>
+          <button type="button" class="btn btn-light btn-sm py-0 px-2 fw-bold text-primary shadow-sm" onclick="prepopulateFromPreviousMDT()" title="Pre-populate previous MDT details into editable form on left">
+            <i class="bi bi-box-arrow-in-left me-1"></i> Pre-populate
+          </button>
+        </div>
+        <div class="card-body p-2" style="font-size: 0.78rem;">
+          
+          <!-- Compact Summary Table -->
+          <div class="table-responsive mb-2">
+            <table class="table table-sm table-bordered mb-0 align-middle" style="font-size: 0.76rem;">
+              <tbody>
+                <tr>
+                  <th class="bg-light text-secondary text-nowrap py-1 px-2" style="width: 25%;">Diagnosis</th>
+                  <td class="py-1 px-2">
+                    {% if prev_clinical.disease_category %}<span class="text-dark fw-bold me-1">{{ prev_clinical.disease_category.name }}</span>{% endif %}
+                    <strong class="text-dark">{{ prev_clinical.diagnosis|default:"—" }}</strong>
+                    {% if prev_clinical.stage %}<span class="text-muted ms-1 fw-bold">Stage {{ prev_clinical.stage }}</span>{% endif %}
+                    {% if prev_clinical.secondary_diagnoses %}
+                      <div class="text-muted small mt-0">+ {{ prev_clinical.secondary_diagnoses }}</div>
+                    {% endif %}
+                  </td>
+                </tr>
+                <tr>
+                  <th class="bg-light text-secondary text-nowrap py-1 px-2">Ht / Wt</th>
+                  <td class="py-1 px-2">
+                    <strong>{{ prev_clinical.height|default:"—" }} cm</strong> &bull; 
+                    <strong>{{ prev_clinical.weight|default:"—" }} kg</strong> &bull; 
+                    BSA: <strong>{{ prev_clinical.bsa|default:"—" }} m²</strong> &bull; 
+                    BMI: <strong>{{ prev_clinical.bmi|default:"—" }}</strong>
+                  </td>
+                </tr>
+                <tr>
+                  <th class="bg-light text-secondary text-nowrap py-1 px-2">Complaints</th>
+                  <td class="py-1 px-2 text-secondary">{{ prev_clinical.presenting_complaints|default:"—" }}</td>
+                </tr>
+                <tr>
+                  <th class="bg-light text-secondary text-nowrap py-1 px-2">Findings</th>
+                  <td class="py-1 px-2 text-secondary">{{ prev_clinical.examination_findings|default:"—" }}</td>
+                </tr>
+                {% if prev_clinical.prev_tx_history %}
+                <tr>
+                  <th class="bg-light text-secondary text-nowrap py-1 px-2">Prior Tx</th>
+                  <td class="py-1 px-2 text-secondary">{{ prev_clinical.prev_tx_history }}</td>
+                </tr>
+                {% endif %}
+                <tr>
+                  <th class="bg-light text-secondary text-nowrap py-1 px-2">Purpose</th>
+                  <td class="py-1 px-2">
+                    <span class="text-dark fw-semibold">{{ prev_clinical.discussion_purpose.name|default:"General Deliberation" }}</span>
+                    {% if prev_clinical.mdt_discussion_for %}
+                      <div class="text-muted small mt-0">{{ prev_clinical.mdt_discussion_for }}</div>
+                    {% endif %}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Compact Prior MDT Consensus Box -->
+          {% if prev_consensus %}
+          <div class="p-2 rounded bg-success-subtle border border-success-subtle">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <strong class="text-success" style="font-size: 0.76rem;">
+                <i class="bi bi-check-circle-fill me-1"></i> Prior Consensus ({{ prev_consensus.date_mdt_conducted|date:"d-M-Y"|default:"Conducted" }})
+              </strong>
+              <span class="badge bg-success text-white" style="font-size: 0.65rem;">{{ prev_consensus.status }}</span>
+            </div>
+            {% if prev_consensus.consensus %}
+            <div class="text-dark fw-bold mb-1" style="font-size: 0.78rem;">
+              {{ prev_consensus.consensus }}
+            </div>
+            {% endif %}
+            {% if prev_consensus.followup_actions %}
+            <div class="text-secondary small" style="font-size: 0.73rem;">
+              <strong>Action Plan:</strong> {{ prev_consensus.followup_actions }}
+            </div>
+            {% endif %}
+            {% if prev_consensus.attendees %}
+            <div class="text-muted small mt-1" style="font-size: 0.70rem;">
+              <strong>Panel:</strong> {{ prev_consensus.attendees }}
+            </div>
+            {% endif %}
+          </div>
+          {% endif %}
+
+        </div>
+      </div>
+    </div><!-- /.col-xl-5 -->
+  </div><!-- /.row -->
+  {% endif %}
+
+  <!-- 1B. Uploaded Prior Patient Reports (Always visible on Clinical Presentation create/edit) -->
+  <div id="uploadedReportsCard" class="card card-clinical mb-2 shadow-sm border-info-subtle">
+    <div class="card-header bg-light py-1 px-2 d-flex justify-content-between align-items-center">
+      <div class="d-flex align-items-center gap-2">
+        <strong class="text-primary" style="font-size: 0.86rem;">
+          <i class="bi bi-file-earmark-medical me-1"></i> Uploaded Prior Patient Reports &amp; Scans
+        </strong>
+        <span class="badge bg-info text-dark rounded-pill">{{ uploaded_reports|length|default:0 }}</span>
+      </div>
+      <div class="d-flex align-items-center gap-1">
+        {% if role_perms.can_register_patient or can_edit_reports %}
+        <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 fw-semibold" style="font-size: 0.74rem;" data-bs-toggle="modal" data-bs-target="#modalUploadReportClin">
+          <i class="bi bi-file-earmark-arrow-up me-1"></i> Upload Report
+        </button>
+        {% endif %}
+        {% if not is_new %}
+        <a href="{% url 'investigations_hub' clinical.clinical_id %}?tab=uploaded" class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size: 0.74rem;" target="_blank" rel="noopener noreferrer">
+          Full Hub <i class="bi bi-box-arrow-up-right ms-1"></i>
+        </a>
+        {% endif %}
+      </div>
+    </div>
+    <div class="card-body p-2">
+      {% if uploaded_report_sections %}
+      <div class="row g-2">
+        {% for sec in uploaded_report_sections %}
+        <div class="col-12 col-xl-6">
+          <div class="border rounded bg-light h-100">
+            <div class="px-2 py-1 bg-secondary-subtle border-bottom d-flex justify-content-between align-items-center">
+              <strong class="small text-dark"><i class="bi bi-tag-fill text-primary me-1"></i>{{ sec.report_type.name }}</strong>
+              <span class="badge bg-white text-dark border" style="font-size: 0.68rem;">{{ sec.reports|length }} file(s)</span>
+            </div>
+            <div class="table-responsive">
+              <table class="table table-compact table-bordered bg-white mb-0 align-middle">
+                <tbody>
+                  {% for rep in sec.reports %}
+                  <tr>
+                    <td>
+                      <a href="{{ rep.file.url }}" target="_blank" rel="noopener noreferrer" class="fw-semibold text-primary text-decoration-none d-inline-flex align-items-center gap-1" title="Open file in new tab">
+                        {% if rep.is_pdf %}<i class="bi bi-file-earmark-pdf-fill text-danger"></i>
+                        {% else %}<i class="bi bi-file-earmark-image-fill text-primary"></i>{% endif %}
+                        <span>{{ rep.title }}</span>
+                        <i class="bi bi-box-arrow-up-right" style="font-size: 0.68rem;"></i>
+                      </a>
+                      <div class="text-muted" style="font-size: 0.68rem;">
+                        {{ rep.file_size_display }} &bull; {{ rep.uploaded_by|default:"—" }} ({{ rep.uploaded_on|date:"d-M-y" }})
+                        {% if rep.notes %} &bull; {{ rep.notes|truncatechars:60 }}{% endif %}
+                      </div>
+                    </td>
+                    {% if can_edit_reports %}
+                    <td style="width: 175px;" class="text-nowrap">
+                      <select class="form-select form-select-sm py-0 report-tag-select" style="font-size: 0.72rem;" aria-label="Change report tag" onchange="quickChangeReportTag({{ rep.id }}, this.value)">
+                        {% for rt in report_types %}
+                        <option value="{{ rt.id }}" {% if rt.id == rep.report_type_id %}selected{% endif %}>{{ rt.name }}</option>
+                        {% endfor %}
+                      </select>
+                    </td>
+                    <td class="text-end text-nowrap" style="width: 65px;">
+                      <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1" style="font-size: 0.7rem;"
+                              onclick="openUploadedReportEditModal({{ rep.id }}, '{{ rep.title|escapejs }}', {{ rep.report_type_id }}, '{{ rep.notes|escapejs }}')"
+                              title="Edit File Name / Notes / Tag">
+                        <i class="bi bi-pencil"></i>
+                      </button>
+                      <button type="submit" formmethod="post" formaction="{% url 'uploaded_report_delete' rep.id %}" formnovalidate class="btn btn-link text-danger small p-0 border-0 ms-1" onclick="return confirm('Remove this uploaded report?');" title="Remove">
+                        <i class="bi bi-trash"></i>
+                      </button>
+                    </td>
+                    {% endif %}
+                  </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="text-muted small fst-italic py-1 px-1">
+        No prior patient reports uploaded yet. Front Desk, Nursing, or clinicians can upload JPG, PNG, or PDF files above or during patient registration.
+      </div>
+      {% endif %}
     </div>
   </div>
 
@@ -194,6 +546,11 @@
                 🧬 Molecular ({{ molecular_tests|length }})
               </button>
             </li>
+            <li class="nav-item">
+              <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabUploaded" type="button">
+                📄 Uploaded Reports ({{ uploaded_reports|length }})
+              </button>
+            </li>
           </ul>
 
           <div class="tab-content" id="invTabContent">
@@ -225,7 +582,9 @@
                       </td>
                       {% if is_editable %}
                       <td class="text-end">
-                        <a href="{% url 'investigation_delete' 'blood' b.id %}" class="text-danger small" onclick="return confirm('Delete this test?');"><i class="bi bi-trash"></i></a>
+                        <button type="submit" formmethod="post" formaction="{% url 'investigation_delete' 'blood' b.id %}" formnovalidate class="btn btn-link text-danger small p-0 border-0" onclick="return confirm('Delete this test?');" title="Delete">
+                          <i class="bi bi-trash"></i>
+                        </button>
                       </td>
                       {% endif %}
                     </tr>
@@ -266,7 +625,9 @@
                       </td>
                       {% if is_editable %}
                       <td class="text-end">
-                        <a href="{% url 'investigation_delete' 'imaging' i.id %}" class="text-danger small" onclick="return confirm('Delete this scan?');"><i class="bi bi-trash"></i></a>
+                        <button type="submit" formmethod="post" formaction="{% url 'investigation_delete' 'imaging' i.id %}" formnovalidate class="btn btn-link text-danger small p-0 border-0" onclick="return confirm('Delete this scan?');" title="Delete">
+                          <i class="bi bi-trash"></i>
+                        </button>
                       </td>
                       {% endif %}
                     </tr>
@@ -309,7 +670,9 @@
                       </td>
                       {% if is_editable %}
                       <td class="text-end">
-                        <a href="{% url 'investigation_delete' 'pathology' p.id %}" class="text-danger small" onclick="return confirm('Delete this report?');"><i class="bi bi-trash"></i></a>
+                        <button type="submit" formmethod="post" formaction="{% url 'investigation_delete' 'pathology' p.id %}" formnovalidate class="btn btn-link text-danger small p-0 border-0" onclick="return confirm('Delete this report?');" title="Delete">
+                          <i class="bi bi-trash"></i>
+                        </button>
                       </td>
                       {% endif %}
                     </tr>
@@ -349,7 +712,9 @@
                       </td>
                       {% if is_editable %}
                       <td class="text-end">
-                        <a href="{% url 'investigation_delete' 'molecular' m.id %}" class="text-danger small" onclick="return confirm('Delete this test?');"><i class="bi bi-trash"></i></a>
+                        <button type="submit" formmethod="post" formaction="{% url 'investigation_delete' 'molecular' m.id %}" formnovalidate class="btn btn-link text-danger small p-0 border-0" onclick="return confirm('Delete this test?');" title="Delete">
+                          <i class="bi bi-trash"></i>
+                        </button>
                       </td>
                       {% endif %}
                     </tr>
@@ -358,6 +723,78 @@
                     {% endfor %}
                   </tbody>
                 </table>
+              </div>
+            </div>
+
+            <!-- 5. Uploaded Patient Reports (Grouped by ReportType lookup section) -->
+            <div class="tab-pane fade" id="tabUploaded" role="tabpanel">
+              <div class="d-flex justify-content-between align-items-center mb-2">
+                <span class="small fw-semibold text-muted">Prior Reports Grouped by Section (AI/OCR Ready)</span>
+                <div class="d-flex gap-1">
+                  {% if role_perms.can_register_patient or can_edit_reports %}
+                  <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" data-bs-toggle="modal" data-bs-target="#modalUploadReportClin">
+                    <i class="bi bi-file-earmark-arrow-up me-1"></i> Upload Report
+                  </button>
+                  {% endif %}
+                  <a href="{% url 'investigations_hub' clinical.clinical_id %}?tab=uploaded" class="btn btn-outline-secondary btn-sm py-0 px-2">
+                    Manage Sections
+                  </a>
+                </div>
+              </div>
+
+              <div style="max-height: 280px; overflow-y: auto;">
+                {% for sec in uploaded_report_sections %}
+                <div class="border rounded mb-2 bg-light">
+                  <div class="px-2 py-1 bg-secondary-subtle border-bottom d-flex justify-content-between align-items-center">
+                    <strong class="small text-dark">{{ sec.report_type.name }}</strong>
+                    <span class="badge bg-white text-dark border" style="font-size: 0.68rem;">{{ sec.reports|length }} file(s)</span>
+                  </div>
+                  <table class="table table-compact table-bordered bg-white mb-0">
+                    <tbody>
+                      {% for rep in sec.reports %}
+                      <tr>
+                        <td>
+                          <a href="{{ rep.file.url }}" target="_blank" rel="noopener noreferrer" class="fw-semibold text-primary text-decoration-none small d-inline-flex align-items-center gap-1" title="Open file in new tab">
+                            {% if rep.is_pdf %}<i class="bi bi-file-earmark-pdf-fill text-danger"></i>
+                            {% else %}<i class="bi bi-file-earmark-image-fill text-primary"></i>{% endif %}
+                            <span>{{ rep.title }}</span>
+                            <i class="bi bi-box-arrow-up-right" style="font-size: 0.65rem;"></i>
+                          </a>
+                          <div class="text-muted" style="font-size: 0.68rem;">
+                            {{ rep.file_size_display }} &bull; {{ rep.uploaded_by }} ({{ rep.uploaded_on|date:"d-M-y" }})
+                            {% if rep.notes %} &bull; {{ rep.notes|truncatechars:60 }}{% endif %}
+                          </div>
+                        </td>
+                        <td class="text-end text-nowrap align-middle">
+                          <a href="{{ rep.file.url }}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm py-0 px-1" style="font-size: 0.7rem;" title="Open Uploaded File in New Tab">
+                            <i class="bi bi-eye"></i> Open
+                          </a>
+                          {% if can_edit_reports %}
+                          <select class="form-select form-select-sm d-inline-block py-0 ms-1" style="width: auto; max-width: 135px; font-size: 0.7rem;" aria-label="Change report tag" onchange="quickChangeReportTag({{ rep.id }}, this.value)">
+                            {% for rt in report_types %}
+                            <option value="{{ rt.id }}" {% if rt.id == rep.report_type_id %}selected{% endif %}>{{ rt.name }}</option>
+                            {% endfor %}
+                          </select>
+                          <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1 ms-1" style="font-size: 0.7rem;"
+                                  onclick="openUploadedReportEditModal({{ rep.id }}, '{{ rep.title|escapejs }}', {{ rep.report_type_id }}, '{{ rep.notes|escapejs }}')"
+                                  title="Edit Title / Report Section">
+                            <i class="bi bi-pencil"></i>
+                          </button>
+                          <button type="submit" formmethod="post" formaction="{% url 'uploaded_report_delete' rep.id %}" formnovalidate class="btn btn-link text-danger small p-0 border-0 ms-1" onclick="return confirm('Remove this uploaded report?');" title="Remove">
+                            <i class="bi bi-trash"></i>
+                          </button>
+                          {% endif %}
+                        </td>
+                      </tr>
+                      {% endfor %}
+                    </tbody>
+                  </table>
+                </div>
+                {% empty %}
+                <div class="text-center text-muted py-3 small border rounded bg-light">
+                  No prior patient reports uploaded yet. Front Desk, Nursing, or clinicians can attach JPG/PNG/PDF reports here or on patient registration.
+                </div>
+                {% endfor %}
               </div>
             </div>
           </div>
@@ -396,15 +833,15 @@
                     {{ inv.date|date:"d-M-y" }}
                   </td>
                   <td>
-                    <span class="badge {{ inv.badge_class }} d-inline-flex align-items-center px-2 py-1">
+                    <span class="badge bg-light text-dark border d-inline-flex align-items-center px-2 py-1">
                       <i class="bi {{ inv.icon }} me-1"></i>{{ inv.category_short }}
                     </span>
                   </td>
                   <td>
                     <strong class="text-dark small d-block">{{ inv.type }}</strong>
                     {% if inv.impression %}
-                    <div class="small p-1 px-2 rounded mt-1" style="background-color: rgba(220, 53, 69, 0.06); border-left: 3px solid #dc3545;">
-                      <strong class="text-danger">Impression:</strong> {{ inv.impression }}
+                    <div class="small p-1 px-2 rounded mt-1 bg-light border-start border-2 border-dark">
+                      <strong class="text-dark">Impression:</strong> {{ inv.impression }}
                     </div>
                     {% endif %}
                     {% if inv.details %}
@@ -415,7 +852,7 @@
                   </td>
                   <td class="text-center">
                     {% if inv.attachment %}
-                    <a href="{{ inv.attachment.url }}" target="_blank" class="badge bg-light text-primary border text-decoration-none py-1 px-2" title="View attached document">
+                    <a href="{{ inv.attachment.url }}" target="_blank" class="badge bg-light text-dark border text-decoration-none py-1 px-2" title="View attached document">
                       <i class="bi bi-paperclip"></i> View
                     </a>
                     {% else %}
@@ -449,20 +886,20 @@
   </div>
 
   <!-- 3. Bottom Section: MDT Discussion Purpose, Specific Questions & Scheduling (Below Investigations Hub) -->
-  <div class="card card-clinical mt-2 mb-2 border-primary shadow-sm">
-    <div class="card-header bg-light py-1 d-flex justify-content-between align-items-center">
-      <strong><i class="bi bi-chat-square-dots text-primary me-1"></i> MDT Purpose, Clinical Questions & Scheduling</strong>
-      <small class="text-muted">Multidisciplinary Review Planning</small>
+  <div class="card card-clinical mt-2 mb-2 shadow-sm" style="border: 2.5px solid #0d3b66 !important; border-radius: 6px;">
+    <div class="card-header py-1 d-flex justify-content-between align-items-center" style="background-color: #d8cebc; border-bottom: 2px solid #0d3b66;">
+      <strong style="color: #0d3b66; font-size: 0.9rem;"><i class="bi bi-chat-square-dots text-primary me-1"></i> MDT Purpose, Clinical Questions & Scheduling</strong>
+      <small class="text-dark fw-semibold">Multidisciplinary Review Planning</small>
     </div>
     <div class="card-body p-2">
       <!-- MDT Discussion Purpose & Specific Clinical Questions (Below Investigations Hub) -->
       <div class="row g-2 mb-2">
-        <div class="col-12 col-md-5">
+        <div class="col-12 col-md-5" style="max-width: 420px;">
           <div class="d-flex justify-content-between align-items-center mb-1">
             <label class="form-label-compact mb-0" for="{{ form.discussion_purpose.id_for_label }}">
               <i class="bi bi-tag text-primary me-1"></i> MDT Discussion Purpose
             </label>
-            {% if user.is_superuser or user.profile.role == 'Admin' or user.profile.role == 'SubAdmin' %}
+            {% if user_is_admin %}
             <div class="d-flex gap-2 align-items-center">
               <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold text-primary" style="font-size: 0.75rem;" data-bs-toggle="modal" data-bs-target="#modalAddPurpose">
                 <i class="bi bi-plus-circle me-1"></i> Add / Manage Purpose Options
@@ -472,7 +909,7 @@
           </div>
           {{ form.discussion_purpose }}
         </div>
-        <div class="col-12 col-md-7">
+        <div class="col-12 col-md-6" style="max-width: 420px;">
           <label class="form-label-compact" for="{{ form.mdt_discussion_for.id_for_label }}">
             <i class="bi bi-question-circle text-primary me-1"></i> Specific Clinical Questions for MDT Panel
           </label>
@@ -489,10 +926,17 @@
           </label>
           <input type="date" name="date_mdt_planned" id="id_date_mdt_planned" 
                  class="form-control form-control-sm d-inline-block fw-semibold" style="width: 175px;"
-                 value="{{ clinical.date_mdt_planned|date:'Y-m-d'|default:default_planned_date }}"
+                 value="{% if clinical.date_mdt_planned %}{{ clinical.date_mdt_planned|date:'Y-m-d' }}{% elif default_planned_date %}{{ default_planned_date }}{% endif %}"
                  {% if not is_editable and not is_admin %}disabled{% endif %} required>
           
-          {% if not clinical.date_mdt_planned or clinical.status == 'Draft' %}
+          {% if clinical.is_finalized %}
+            <span class="badge bg-success p-2 text-white d-flex align-items-center">
+              <i class="bi bi-shield-check me-1"></i> MDT Finalized & Approved
+            </span>
+            <a href="{% url 'clinical_create_followup' patient.mr_no clinical.clinical_id %}" class="btn btn-primary btn-sm px-3 fw-bold shadow-sm">
+              <i class="bi bi-arrow-repeat me-1"></i> Add Follow-up MDT
+            </a>
+          {% elif not clinical.date_mdt_planned or clinical.status == 'Draft' %}
             <button type="submit" name="action" value="schedule_mdt" class="btn btn-success btn-sm px-3 fw-bold shadow-sm">
               <i class="bi bi-calendar-check me-1"></i> Schedule MDT
             </button>
@@ -501,7 +945,7 @@
               <button type="submit" name="action" value="schedule_mdt" class="btn btn-primary btn-sm px-3 fw-bold shadow-sm">
                 <i class="bi bi-arrow-repeat me-1"></i> Update MDT Schedule
               </button>
-            {% else %}
+            {% elif role_perms.can_reschedule_mdt %}
               <button type="button" class="btn btn-warning btn-sm px-3 fw-bold shadow-sm" data-bs-toggle="modal" data-bs-target="#modalRescheduleInline">
                 <i class="bi bi-calendar-plus me-1"></i> Re-schedule MDT
               </button>
@@ -511,14 +955,18 @@
 
         <!-- Right: Status Badge & Links -->
         <div class="d-flex align-items-center gap-2">
-          {% if clinical.date_mdt_planned and clinical.status != 'Draft' %}
+          {% if clinical.is_finalized %}
+            <span class="badge bg-success p-2 text-white d-flex align-items-center">
+              <i class="bi bi-lock-fill me-1"></i> Finalized & Locked
+            </span>
+          {% elif clinical.date_mdt_planned and clinical.status != 'Draft' %}
             {% if lock_info.deadline_passed %}
-              <span class="badge bg-danger p-2 text-white d-flex align-items-center" title="Editing closed at 17:00 hrs on {{ clinical.date_mdt_planned|date:'d-M-Y' }}">
-                <i class="bi bi-lock-fill me-1"></i> Locked (Past 17:00 on {{ clinical.date_mdt_planned|date:'d-M-Y' }})
+              <span class="badge bg-danger p-2 text-white d-flex align-items-center" title="Editing closed at {{ lock_info.lock_time_str|default:'17:00' }} hrs on {{ clinical.date_mdt_planned|date:'d-M-Y' }}">
+                <i class="bi bi-lock-fill me-1"></i> Locked (Past {{ lock_info.lock_time_str|default:"17:00" }} on {{ clinical.date_mdt_planned|date:'d-M-Y' }})
               </span>
             {% else %}
-              <span class="badge bg-success p-2 text-white d-flex align-items-center" title="Clinical details editable until 17:00">
-                <i class="bi bi-clock-history me-1"></i> Scheduled (Editable until {{ clinical.date_mdt_planned|date:'d-M-Y' }} 17:00)
+              <span class="badge bg-success p-2 text-white d-flex align-items-center" title="Clinical details editable until {{ lock_info.lock_time_str|default:'17:00' }}">
+                <i class="bi bi-clock-history me-1"></i> Scheduled (Editable until {{ clinical.date_mdt_planned|date:'d-M-Y' }} {{ lock_info.lock_time_str|default:"17:00" }})
               </span>
             {% endif %}
           {% else %}
@@ -551,9 +999,9 @@
         <a href="{% url 'report_clinical_summary' clinical.clinical_id %}" target="_blank" class="btn btn-outline-dark btn-sm">
           <i class="bi bi-printer me-1"></i> Print Clinical Summary
         </a>
-        {% if user.is_superuser or user.profile.role == 'Admin' or user.profile.role == 'SubAdmin' %}
+        {% if user_is_admin %}
         <a href="{% url 'clinical_delete' clinical.clinical_id %}" class="btn btn-outline-danger btn-sm">
-          <i class="bi bi-trash3 me-1"></i> Delete Episode
+          <i class="bi bi-trash3 me-1"></i> Archive / Delete Episode
         </a>
         {% endif %}
         {% endif %}
@@ -570,7 +1018,7 @@
   </div>
 
   <!-- Modal: Inline Re-schedule MDT (when case is locked) -->
-  {% if clinical.clinical_id %}
+  {% if clinical.clinical_id and role_perms.can_reschedule_mdt %}
   <div class="modal fade" id="modalRescheduleInline" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-sm">
       <div class="modal-content">
@@ -585,10 +1033,16 @@
             Current Scheduled Date: <strong>{{ clinical.date_mdt_planned|date:"d-M-Y"|default:"Not scheduled" }}</strong>
           </p>
           <div class="alert alert-info py-1 px-2 small mb-2">
-            <i class="bi bi-info-circle me-1"></i> Setting a new date will unlock and reopen editing for all clinical details and investigations until 17:00 hrs on that date.
+            <i class="bi bi-info-circle me-1"></i> Setting a new date will reopen editing for clinical details and investigations until {{ lock_info.lock_time_str|default:"17:00" }} hrs on that date.
           </div>
-          <label class="form-label small fw-bold">New Planned MDT Date *</label>
-          <input type="date" id="inline_new_date" class="form-control form-control-sm" value="{{ default_planned_date }}" required>
+          <div class="mb-2">
+            <label class="form-label small fw-bold">New Planned MDT Date *</label>
+            <input type="date" id="inline_new_date" class="form-control form-control-sm" value="{{ default_planned_date|default:'' }}" required>
+          </div>
+          <div>
+            <label class="form-label small fw-bold">Reason for Rescheduling *</label>
+            <textarea id="inline_reschedule_reason" class="form-control form-control-sm" rows="2" placeholder="e.g. Awaiting MRI / histopathology report..." required></textarea>
+          </div>
         </div>
         <div class="modal-footer py-1">
           <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
@@ -600,8 +1054,15 @@
   <script>
     function applyInlineReschedule() {
       var newDate = document.getElementById('inline_new_date').value;
+      var reasonEl = document.getElementById('inline_reschedule_reason');
+      var reason = reasonEl ? reasonEl.value.trim() : '';
       if (!newDate) {
         alert('Please choose a valid date.');
+        return;
+      }
+      if (!reason) {
+        alert('A reason for rescheduling the MDT is mandatory.');
+        if (reasonEl) reasonEl.focus();
         return;
       }
       var dateInput = document.getElementById('id_date_mdt_planned');
@@ -615,6 +1076,13 @@
       hiddenAction.name = 'action';
       hiddenAction.value = 'reschedule_mdt';
       form.appendChild(hiddenAction);
+
+      var hiddenReason = document.createElement('input');
+      hiddenReason.type = 'hidden';
+      hiddenReason.name = 'reschedule_reason';
+      hiddenReason.value = reason;
+      form.appendChild(hiddenReason);
+
       form.submit();
     }
   </script>
@@ -652,6 +1120,192 @@
   </div>
   {% endif %}
 </form>
+
+<!-- Standalone Modals & Quick Tag Form for Uploaded Reports (Outside #clinicalForm) -->
+<div class="modal fade" id="modalShowUploadedFiles" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header bg-primary text-white py-2">
+        <h6 class="modal-title fw-bold mb-0">
+          <i class="bi bi-folder2-open me-1"></i> Uploaded Patient Reports &amp; Clinical Examination Photos ({{ uploaded_reports|length|default:0 }} Report{{ uploaded_reports|length|pluralize }}{% if clinical_photos %}, {{ clinical_photos|length }} Photo{{ clinical_photos|length|pluralize }}{% endif %})
+        </h6>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body p-3">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <span class="small text-muted">Click any file name to open it in a new tab/window. Change tags using the dropdown beside each file.</span>
+          {% if role_perms.can_register_patient or can_edit_reports %}
+          <button type="button" class="btn btn-primary btn-sm py-1 px-2 fw-semibold" onclick="switchToUploadReportModal()">
+            <i class="bi bi-file-earmark-arrow-up me-1"></i> Upload Report
+          </button>
+          {% endif %}
+        </div>
+
+        {% if uploaded_report_sections %}
+          {% for sec in uploaded_report_sections %}
+          <div class="border rounded mb-2 bg-light">
+            <div class="px-2 py-1 bg-secondary-subtle border-bottom d-flex justify-content-between align-items-center">
+              <strong class="small text-dark"><i class="bi bi-tag-fill text-primary me-1"></i>{{ sec.report_type.name }}</strong>
+              <span class="badge bg-white text-dark border" style="font-size: 0.7rem;">{{ sec.reports|length }} file(s)</span>
+            </div>
+            <div class="table-responsive">
+              <table class="table table-sm table-bordered bg-white mb-0 align-middle" style="font-size: 0.78rem;">
+                <tbody>
+                  {% for rep in sec.reports %}
+                  <tr>
+                    <td>
+                      <a href="{{ rep.file.url }}" target="_blank" rel="noopener noreferrer" class="fw-bold text-primary text-decoration-none d-inline-flex align-items-center gap-1" title="Open file in new tab">
+                        {% if rep.is_pdf %}<i class="bi bi-file-earmark-pdf-fill text-danger"></i>
+                        {% else %}<i class="bi bi-file-earmark-image-fill text-primary"></i>{% endif %}
+                        <span>{{ rep.title }}</span>
+                        <i class="bi bi-box-arrow-up-right" style="font-size: 0.7rem;"></i>
+                      </a>
+                      <div class="text-muted" style="font-size: 0.7rem;">
+                        {{ rep.file_size_display }} &bull; {{ rep.uploaded_by|default:"—" }} ({{ rep.uploaded_on|date:"d-M-Y" }})
+                        {% if rep.notes %} &bull; {{ rep.notes }}{% endif %}
+                      </div>
+                    </td>
+                    {% if can_edit_reports %}
+                    <td style="width: 195px;" class="text-nowrap">
+                      <select class="form-select form-select-sm py-0" style="font-size: 0.74rem;" aria-label="Change report tag" onchange="quickChangeReportTag({{ rep.id }}, this.value)">
+                        {% for rt in report_types %}
+                        <option value="{{ rt.id }}" {% if rt.id == rep.report_type_id %}selected{% endif %}>{{ rt.name }}</option>
+                        {% endfor %}
+                      </select>
+                    </td>
+                    <td style="width: 85px;" class="text-end text-nowrap">
+                      <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size: 0.72rem;"
+                              onclick="openUploadedReportEditModal({{ rep.id }}, '{{ rep.title|escapejs }}', {{ rep.report_type_id }}, '{{ rep.notes|escapejs }}')"
+                              title="Edit File Name / Notes / Tag">
+                        <i class="bi bi-pencil"></i> Edit
+                      </button>
+                    </td>
+                    {% endif %}
+                  </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          {% endfor %}
+        {% else %}
+          <div class="alert alert-light border text-muted small text-center py-3 mb-2">
+            No prior patient reports uploaded yet. Click <strong>Upload Report</strong> above or attach files during registration.
+          </div>
+        {% endif %}
+
+        {% if clinical_photos %}
+        <div class="mt-3 pt-2 border-top">
+          <strong class="small text-dark d-block mb-2"><i class="bi bi-camera-fill text-primary me-1"></i> Clinical Examination Photos ({{ clinical_photos|length }})</strong>
+          <div class="d-flex flex-wrap gap-2">
+            {% for photo in clinical_photos %}
+            <a href="{{ photo.image.url }}" target="_blank" rel="noopener noreferrer" class="border rounded bg-light p-1 text-center text-decoration-none" style="width: 115px;" title="Open clinical photograph in new tab">
+              <img src="{{ photo.image.url }}" alt="{{ photo.caption|default:'Clinical photo' }}" style="height: 75px; width: 100%; object-fit: cover; border-radius: 3px;">
+              <div class="text-truncate small text-dark mt-1" style="font-size: 0.68rem;">{{ photo.caption|default:photo.original_filename|default:"Photo" }}</div>
+            </a>
+            {% endfor %}
+          </div>
+        </div>
+        {% endif %}
+      </div>
+      <div class="modal-footer py-1">
+        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% if can_edit_reports %}
+<form method="post" id="quickChangeReportTagForm" action="" class="d-none">
+  {% csrf_token %}
+  <input type="hidden" name="report_type_id" id="quick_tag_rt_id" value="">
+  <input type="hidden" name="next_url" value="{{ request.get_full_path }}">
+</form>
+{% endif %}
+
+{% if role_perms.can_register_patient or can_edit_reports %}
+<div class="modal fade" id="modalUploadReportClin" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <form method="post" action="{% url 'uploaded_report_add' patient.mr_no %}" enctype="multipart/form-data">
+        {% csrf_token %}
+        {% if clinical.clinical_id %}<input type="hidden" name="clinical_id" value="{{ clinical.clinical_id }}">{% endif %}
+        <input type="hidden" name="next_url" value="{{ request.get_full_path }}">
+        <div class="modal-header bg-light py-2">
+          <h6 class="modal-title fw-bold"><i class="bi bi-file-earmark-arrow-up text-primary me-1"></i> Upload Prior Patient Report (JPG/PNG/PDF)</h6>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body p-3">
+          <div class="small text-muted mb-2">Large JPG/PNG files are automatically compressed cleanly for storage &amp; future AI parsing.</div>
+          <div class="mb-2">
+            <label class="form-label-compact">Report File (JPG, PNG, PDF) *</label>
+            <input type="file" name="report_files" accept=".jpg,.jpeg,.png,.pdf" class="form-control form-control-sm" required>
+          </div>
+          <div class="mb-2">
+            <label class="form-label-compact">Manual File Name / Title</label>
+            <input type="text" name="report_titles" class="form-control form-control-sm" placeholder="e.g. Outside CT Chest Report">
+          </div>
+          <div class="mb-2">
+            <label class="form-label-compact">Report Section / Type *</label>
+            <select name="report_types" class="form-select form-select-sm" required>
+              {% for rt in report_types %}
+              <option value="{{ rt.id }}">{{ rt.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div>
+            <label class="form-label-compact">Clinical Notes (Optional)</label>
+            <input type="text" name="report_notes" class="form-control form-control-sm" placeholder="Optional note">
+          </div>
+        </div>
+        <div class="modal-footer py-1">
+          <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-primary btn-sm fw-semibold">Upload Report</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{% if can_edit_reports %}
+<div class="modal fade" id="modalEditUploadedReport" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <form method="post" id="formEditUploadedReport" action="">
+        {% csrf_token %}
+        <input type="hidden" name="next_url" value="{{ request.get_full_path }}">
+        <div class="modal-header bg-light py-2">
+          <h6 class="modal-title fw-bold"><i class="bi bi-pencil-square text-primary me-1"></i> Edit Uploaded Report Section &amp; Details</h6>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body p-3">
+          <div class="mb-2">
+            <label class="form-label-compact">Document / File Name *</label>
+            <input type="text" name="title" id="edit_rep_title" class="form-control form-control-sm" required>
+          </div>
+          <div class="mb-2">
+            <label class="form-label-compact">Report Section (Category) *</label>
+            <select name="report_type_id" id="edit_rep_type" class="form-select form-select-sm" required>
+              {% for rt in report_types %}
+              <option value="{{ rt.id }}">{{ rt.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div>
+            <label class="form-label-compact">Clinical Summary / Notes</label>
+            <textarea name="notes" id="edit_rep_notes" class="form-control form-control-sm" rows="2"></textarea>
+          </div>
+        </div>
+        <div class="modal-footer py-1">
+          <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-primary btn-sm fw-semibold">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endif %}
 
 <!-- Investigation Add Modals (Rendered when record exists and is editable) -->
 {% if not is_new and is_editable %}
@@ -845,7 +1499,7 @@
 {% endif %}
 
 <!-- Modal: Quick Add Discussion Purpose (Admin Only) -->
-{% if user.is_superuser or user.profile.role == 'Admin' or user.profile.role == 'SubAdmin' %}
+{% if user_is_admin %}
 <div class="modal fade" id="modalAddPurpose" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content shadow">
@@ -1009,13 +1663,26 @@ document.addEventListener('DOMContentLoaded', function() {
           const li = document.createElement('li');
           li.className = 'list-group-item bg-transparent py-1 px-2 d-flex justify-content-between align-items-center';
           li.setAttribute('data-id', data.id);
-          li.innerHTML = `
-            <span class="d-flex align-items-center">
-              <i class="bi bi-grip-vertical text-secondary drag-handle me-2" style="cursor: grab;" title="Drag to reorder"></i>
-              <span class="purpose-name-text">${data.name}</span>
-            </span>
-            <span class="badge bg-success-subtle text-success border border-success-subtle font-monospace order-num" style="font-size: 0.68rem;">#${count} (New)</span>
-          `;
+
+          const leftSpan = document.createElement('span');
+          leftSpan.className = 'd-flex align-items-center';
+          const handleIcon = document.createElement('i');
+          handleIcon.className = 'bi bi-grip-vertical text-secondary drag-handle me-2';
+          handleIcon.style.cursor = 'grab';
+          handleIcon.title = 'Drag to reorder';
+          const nameSpan = document.createElement('span');
+          nameSpan.className = 'purpose-name-text';
+          nameSpan.textContent = data.name || '';
+          leftSpan.appendChild(handleIcon);
+          leftSpan.appendChild(nameSpan);
+
+          const orderSpan = document.createElement('span');
+          orderSpan.className = 'badge bg-success-subtle text-success border border-success-subtle font-monospace order-num';
+          orderSpan.style.fontSize = '0.68rem';
+          orderSpan.textContent = `#${count} (New)`;
+
+          li.appendChild(leftSpan);
+          li.appendChild(orderSpan);
           purposeList.appendChild(li);
 
           inputName.value = '';
@@ -1039,11 +1706,180 @@ document.addEventListener('DOMContentLoaded', function() {
 
   function showAlert(msg, type) {
     alertBox.className = `alert alert-${type} py-1 px-2 mt-2 mb-0 small`;
-    alertBox.innerHTML = msg;
+    alertBox.textContent = msg;
     alertBox.style.display = 'block';
   }
 });
 </script>
 {% endif %}
+
+{% if prev_data %}
+{{ prev_data|json_script:"prevMdtData" }}
+<script>
+function prepopulateFromPreviousMDT() {
+  try {
+    const rawEl = document.getElementById('prevMdtData');
+    if (!rawEl) return;
+    const data = JSON.parse(rawEl.textContent);
+
+    if (data.diagnosis) {
+      const el = document.getElementById('id_diagnosis');
+      if (el) el.value = data.diagnosis;
+    }
+    if (data.disease_category) {
+      const el = document.getElementById('id_disease_category');
+      if (el) el.value = data.disease_category;
+    }
+    if (data.secondary_diagnoses) {
+      const el = document.getElementById('id_secondary_diagnoses');
+      if (el) el.value = data.secondary_diagnoses;
+    }
+    if (data.stage) {
+      const el = document.getElementById('id_stage');
+      if (el) el.value = data.stage;
+    }
+    // Height is intentionally NOT auto-populated from prior episodes (require fresh entry in growing children)
+    if (data.weight) {
+      const el = document.getElementById('id_weight');
+      if (el) {
+        el.value = data.weight;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    }
+    if (data.presenting_complaints) {
+      const el = document.getElementById('id_presenting_complaints');
+      if (el) el.value = data.presenting_complaints;
+    }
+    if (data.examination_findings) {
+      const el = document.getElementById('id_examination_findings');
+      if (el) el.value = data.examination_findings;
+    }
+    if (data.prev_tx_history) {
+      const el = document.getElementById('id_prev_tx_history');
+      if (el) el.value = data.prev_tx_history;
+    }
+    if (data.discussion_purpose) {
+      const el = document.getElementById('id_discussion_purpose');
+      if (el) el.value = data.discussion_purpose;
+    }
+    if (data.mdt_discussion_for) {
+      const el = document.getElementById('id_mdt_discussion_for');
+      if (el) el.value = data.mdt_discussion_for;
+    }
+
+    // Trigger BSA / BMI recalculation
+    if (typeof calcBSA === 'function') {
+      calcBSA();
+    } else if (typeof updateVitals === 'function') {
+      updateVitals();
+    }
+
+    // Flash visual alert
+    const formEl = document.getElementById('clinicalForm');
+    if (formEl) {
+      const existingAlert = document.getElementById('prepopAlert');
+      if (existingAlert) existingAlert.remove();
+
+      const alertDiv = document.createElement('div');
+      alertDiv.id = 'prepopAlert';
+      alertDiv.className = 'alert alert-success alert-dismissible fade show py-2 px-3 small my-2 shadow-sm border border-success';
+      alertDiv.innerHTML = `
+        <div class="d-flex align-items-center justify-content-between">
+          <div>
+            <i class="bi bi-check-circle-fill text-success me-2"></i>
+            <strong>Pre-populated!</strong> Previous MDT clinical details have been populated into the respective fields. You can review or edit any box before saving.
+          </div>
+          <button type="button" class="btn-close btn-sm p-1" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+      `;
+      formEl.prepend(alertDiv);
+      alertDiv.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  } catch (err) {
+    console.error('Error in prepopulateFromPreviousMDT:', err);
+  }
+}
+</script>
+{% endif %}
+
+<script>
+function addClinicalPhotoRow() {
+  const container = document.getElementById('clinicalPhotoUploadRows');
+  if (!container) return;
+  const firstRow = container.querySelector('.clinical-photo-row');
+  if (!firstRow) return;
+  const clone = firstRow.cloneNode(true);
+  const fileIn = clone.querySelector('input[type="file"]');
+  const capIn = clone.querySelector('input[name="clinical_photo_captions"]');
+  const rmBtn = clone.querySelector('.remove-photo-row');
+  if (fileIn) fileIn.value = '';
+  if (capIn) capIn.value = '';
+  if (rmBtn) rmBtn.disabled = false;
+  container.appendChild(clone);
+}
+
+function removeClinicalPhotoRow(btn) {
+  const container = document.getElementById('clinicalPhotoUploadRows');
+  const row = btn.closest('.clinical-photo-row');
+  if (container && row && container.querySelectorAll('.clinical-photo-row').length > 1) {
+    row.remove();
+  }
+}
+
+function openUploadedReportEditModal(reportId, title, typeId, notes) {
+  const showModalEl = document.getElementById('modalShowUploadedFiles');
+  if (showModalEl) {
+    const showInst = bootstrap.Modal.getInstance(showModalEl);
+    if (showInst) showInst.hide();
+  }
+  const form = document.getElementById('formEditUploadedReport');
+  if (!form) return;
+  form.action = `/reports/uploaded/${reportId}/edit/`;
+  const tEl = document.getElementById('edit_rep_title');
+  const sEl = document.getElementById('edit_rep_type');
+  const nEl = document.getElementById('edit_rep_notes');
+  if (tEl) tEl.value = title || '';
+  if (sEl && typeId) sEl.value = String(typeId);
+  if (nEl) nEl.value = notes || '';
+  const modal = new bootstrap.Modal(document.getElementById('modalEditUploadedReport'));
+  modal.show();
+}
+
+function switchToUploadReportModal() {
+  const showModalEl = document.getElementById('modalShowUploadedFiles');
+  if (showModalEl) {
+    const showInst = bootstrap.Modal.getInstance(showModalEl);
+    if (showInst) showInst.hide();
+  }
+  const upModalEl = document.getElementById('modalUploadReportClin');
+  if (upModalEl) {
+    new bootstrap.Modal(upModalEl).show();
+  }
+}
+
+function quickChangeReportTag(reportId, newTypeId) {
+  const form = document.getElementById('quickChangeReportTagForm');
+  const rtInput = document.getElementById('quick_tag_rt_id');
+  if (!form || !rtInput || !newTypeId) return;
+  form.action = `/reports/uploaded/${reportId}/edit/`;
+  rtInput.value = newTypeId;
+  form.submit();
+}
+
+function loadRecordedDiagnosis(selectEl) {
+  if (!selectEl || !selectEl.value) return;
+  const opt = selectEl.options[selectEl.selectedIndex];
+  const diagInput = document.getElementById('id_diagnosis');
+  if (diagInput) diagInput.value = selectEl.value;
+
+  const catId = opt.getAttribute('data-category-id');
+  const catSelect = document.getElementById('id_disease_category');
+  if (catSelect && catId) catSelect.value = catId;
+
+  const stageVal = opt.getAttribute('data-stage');
+  const stageInput = document.getElementById('id_stage');
+  if (stageInput && stageVal) stageInput.value = stageVal;
+}
+</script>
 
 {% endblock %}

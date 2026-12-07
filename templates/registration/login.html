@@ -34,8 +34,11 @@
           </div>
         </form>
 
-        <div class="alert alert-light border small mt-3 mb-0 py-2 text-muted text-center" style="font-size: 0.74rem;">
-          <i class="bi bi-info-circle me-1"></i> Default logins: <code>admin</code> or <code>n3v</code> (Password: <code>admin123</code>)
+        <div class="mt-4 pt-3 border-top text-center">
+          <div class="small text-muted mb-2">New clinical team member or oncologist?</div>
+          <a href="{% url 'register_account' %}" class="btn btn-outline-primary btn-sm px-3 fw-semibold shadow-sm">
+            <i class="bi bi-person-plus me-1"></i> Create New User
+          </a>
         </div>
       </div>
     </div>

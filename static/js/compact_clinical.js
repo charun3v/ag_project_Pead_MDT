@@ -1,6 +1,12 @@
 // Compact Clinical Interactive Utilities
 
 document.addEventListener('DOMContentLoaded', function () {
+  // 0. Global Bootstrap Tooltip Initialization
+  if (typeof bootstrap !== 'undefined' && bootstrap.Tooltip) {
+    const tooltipTriggerList = document.querySelectorAll('[data-bs-toggle="tooltip"]');
+    [...tooltipTriggerList].map(tooltipTriggerEl => new bootstrap.Tooltip(tooltipTriggerEl));
+  }
+
   // 1. Live BSA & BMI Calculation
   const heightInput = document.getElementById('id_height');
   const weightInput = document.getElementById('id_weight');
@@ -25,6 +31,9 @@ document.addEventListener('DOMContentLoaded', function () {
       if (bmiDisplay) bmiDisplay.textContent = '—';
     }
   }
+
+  window.updateVitals = updateVitals;
+  window.calcBSA = updateVitals;
 
   if (heightInput && weightInput) {
     heightInput.addEventListener('input', updateVitals);
@@ -119,4 +128,174 @@ document.addEventListener('DOMContentLoaded', function () {
       }
     });
   }
+
+  // 4. Keyboard Navigation & Vitals Auto-Advance (NIST.GCR.15-996 #218, #220)
+  let allowClinicalSubmit = false;
+  const clinicalForm = document.getElementById('clinicalForm');
+  if (clinicalForm) {
+    clinicalForm.querySelectorAll('button[type="submit"]').forEach(btn => {
+      btn.addEventListener('click', function () {
+        allowClinicalSubmit = true;
+      });
+    });
+
+    clinicalForm.addEventListener('submit', function (e) {
+      if (!allowClinicalSubmit) {
+        e.preventDefault();
+        e.stopPropagation();
+        return false;
+      }
+      allowClinicalSubmit = false; // Reset for next submit
+    });
+
+    clinicalForm.addEventListener('keydown', function (e) {
+      if ((e.key === 'Enter' || e.keyCode === 13) && e.target && e.target.tagName === 'INPUT') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.target.id === 'id_height') {
+          if (weightInput) {
+            weightInput.focus();
+            weightInput.select();
+          }
+        } else if (e.target.id === 'id_weight') {
+          updateVitals();
+          const nextField = document.getElementById('id_presenting_complaints') ||
+                            document.querySelector('textarea:not([disabled]):not([readonly])');
+          if (nextField) {
+            nextField.focus();
+          }
+        } else {
+          const focusables = Array.from(clinicalForm.querySelectorAll('input:not([type="hidden"]):not([disabled]):not([readonly]), select:not([disabled]):not([readonly]), textarea:not([disabled]):not([readonly])'));
+          const index = focusables.indexOf(e.target);
+          if (index > -1 && index + 1 < focusables.length) {
+            focusables[index + 1].focus();
+          }
+        }
+        return false;
+      }
+    });
+  }
+
+  let allowConsensusSubmit = false;
+  const consensusForm = document.getElementById('consensusForm');
+  if (consensusForm) {
+    consensusForm.querySelectorAll('button[type="submit"]').forEach(btn => {
+      btn.addEventListener('click', function () {
+        allowConsensusSubmit = true;
+      });
+    });
+
+    consensusForm.addEventListener('submit', function (e) {
+      if (!allowConsensusSubmit) {
+        e.preventDefault();
+        e.stopPropagation();
+        return false;
+      }
+      allowConsensusSubmit = false;
+    });
+
+    consensusForm.addEventListener('keydown', function (e) {
+      if ((e.key === 'Enter' || e.keyCode === 13) && e.target && e.target.tagName === 'INPUT') {
+        e.preventDefault();
+        e.stopPropagation();
+        const focusables = Array.from(consensusForm.querySelectorAll('input:not([type="hidden"]):not([disabled]):not([readonly]), select:not([disabled]):not([readonly]), textarea:not([disabled]):not([readonly])'));
+        const index = focusables.indexOf(e.target);
+        if (index > -1 && index + 1 < focusables.length) {
+          focusables[index + 1].focus();
+        }
+        return false;
+      }
+    });
+  }
+
+  // Global Helpers for Form Triggering
+  window.triggerSaveForm = function () {
+    allowClinicalSubmit = true;
+    const form = document.getElementById('clinicalForm');
+    if (!form) return;
+    let actionInput = form.querySelector('input[name="action"]');
+    if (!actionInput) {
+      actionInput = document.createElement('input');
+      actionInput.type = 'hidden';
+      actionInput.name = 'action';
+      form.appendChild(actionInput);
+    }
+    actionInput.value = 'save_draft';
+    form.requestSubmit ? form.requestSubmit() : form.submit();
+  };
+
+  window.triggerConsensusSave = function () {
+    allowConsensusSubmit = true;
+    const form = document.getElementById('consensusForm');
+    if (!form) return;
+    const isOverride = form.querySelector('input[name="admin_override"]');
+    let actionInput = form.querySelector('input[name="action"]');
+    if (!actionInput) {
+      actionInput = document.createElement('input');
+      actionInput.type = 'hidden';
+      actionInput.name = 'action';
+      form.appendChild(actionInput);
+    }
+    actionInput.value = isOverride ? 'admin_override_save' : 'save_draft';
+    form.requestSubmit ? form.requestSubmit() : form.submit();
+  };
+
+  // 5. Global Keyboard Shortcuts (NIST.GCR.15-996 & GIGW 3.0)
+  document.addEventListener('keydown', function (e) {
+    // ESC: Dismiss open modal dialogs
+    if (e.key === 'Escape') {
+      const openModal = document.querySelector('.modal.show');
+      if (openModal) {
+        const modalInstance = bootstrap.Modal.getInstance(openModal);
+        if (modalInstance) modalInstance.hide();
+      }
+      return;
+    }
+
+    // Ctrl+S or Alt+S: Quick Save Active Form
+    if ((e.ctrlKey || e.altKey) && (e.key === 's' || e.key === 'S')) {
+      const clinicalForm = document.getElementById('clinicalForm');
+      const consensusForm = document.getElementById('consensusForm');
+      const patientForm = document.getElementById('patientForm');
+
+      if (clinicalForm) {
+        e.preventDefault();
+        window.triggerSaveForm();
+      } else if (consensusForm) {
+        e.preventDefault();
+        window.triggerConsensusSave();
+      } else if (patientForm) {
+        e.preventDefault();
+        const submitBtn = patientForm.querySelector('button[type="submit"]');
+        if (submitBtn) submitBtn.click();
+      }
+    }
+
+    // Alt+B: Back to Patient Directory/Banner
+    if (e.altKey && (e.key === 'b' || e.key === 'B')) {
+      const backLink = document.querySelector('a.btn-back-patient, a[title*="Back to Patient"], a[href*="patient_search"]');
+      if (backLink) {
+        e.preventDefault();
+        backLink.click();
+      }
+    }
+
+    // Alt+P: Print / View Report
+    if (e.altKey && (e.key === 'p' || e.key === 'P')) {
+      const printLink = document.querySelector('a[href*="report_"], button[onclick*="print"]');
+      if (printLink) {
+        e.preventDefault();
+        printLink.click();
+      }
+    }
+
+    // Alt+L: Live Screen
+    if (e.altKey && (e.key === 'l' || e.key === 'L')) {
+      const liveLink = document.querySelector('a[href*="live_presentation"]');
+      if (liveLink) {
+        e.preventDefault();
+        liveLink.click();
+      }
+    }
+  });
 });

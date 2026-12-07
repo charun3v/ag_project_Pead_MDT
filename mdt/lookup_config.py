@@ -1,10 +1,20 @@
 from .models import (
     DiscussionPurpose, PrimarySite, BloodSpecimenType,
-    ImagingType, ImagingSite, PathologySpecimenType, MolecularTestType, MDTPanelMember,
-    Department, Designation
+    ImagingType, ImagingSite, PathologySpecimenType, MolecularTestType,
+    Department, Designation, Institution, DiseaseCategory, ReportType
 )
 
 LOOKUP_CONFIG = {
+    'institution': {
+        'title': 'Institutions & Referring Hospitals',
+        'icon': '🏥',
+        'table_name': 'tblInstitution',
+        'model': Institution,
+        'pk': 'id',
+        'name_field': 'name',
+        'name_label': 'Institution / Hospital Name (e.g. KMIO, IGICH, St. John\'s, BMCRI, Others)',
+        'description': 'Master institutions and hospitals associated with clinicians, referring centers, and users.',
+    },
     'department': {
         'title': 'Hospital & Oncology Departments',
         'icon': '🏢',
@@ -24,6 +34,16 @@ LOOKUP_CONFIG = {
         'name_field': 'name',
         'name_label': 'Designation Title (e.g. Professor, Associate Professor, Assistant Professor, Consultant)',
         'description': 'Professional ranks and academic designations assigned to clinical users.',
+    },
+    'disease_category': {
+        'title': 'Disease Categories',
+        'icon': '🎗️',
+        'table_name': 'tblDiseaseCategory',
+        'model': DiseaseCategory,
+        'pk': 'id',
+        'name_field': 'name',
+        'name_label': 'Disease Category Name (e.g. CNS tumors, Neuroblastoma, Wilms, Lymphoma, Carcinoma, Retinoblastoma, Others)',
+        'description': 'Master paediatric oncology tumor and disease classifications.',
     },
     'purpose': {
         'title': 'MDT Discussion Purposes',
@@ -95,15 +115,15 @@ LOOKUP_CONFIG = {
         'name_label': 'Test Type (e.g. FISH, NGS Panel, RT-PCR, Karyotyping, Sanger Sequencing, IHC)',
         'description': 'Genomic, biomarker, cytogenetic, and translocation assay types.',
     },
-    'panel_members': {
-        'title': 'MDT Quick-Add Panel Members',
-        'icon': '👥',
-        'table_name': 'tblMDTPanelMember',
-        'model': MDTPanelMember,
+    'report_type': {
+        'title': 'Uploaded Report Categories',
+        'icon': '📄',
+        'table_name': 'tblReportType',
+        'model': ReportType,
         'pk': 'id',
         'name_field': 'name',
-        'name_label': 'Specialist / Panel Member Name (e.g. Dr. A (Pediatric Surgeon), Dr. B (Radiologist))',
-        'description': 'Specialists and consultants displayed as quick-add buttons in the MDT Consensus Form and Live Screen.',
+        'name_label': 'Report Type Name (e.g. Discharge Summary, Blood Report, Imaging Report, Pathology Report)',
+        'description': 'Categories for patient-uploaded prior clinical documents & scans (used during registration and Investigations review).',
     },
 }
 

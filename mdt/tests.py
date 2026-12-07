@@ -3,9 +3,11 @@ from django.test import TestCase, Client
 from django.contrib.auth.models import User
 from django.urls import reverse
 from mdt.models import (
-    Patient, ClinicalDetails, MDTConsensus, State, District, PrimarySite,
+    Patient, ClinicalDetails, MDTConsensus, MDTConsensusVersion, State, District, PrimarySite,
     BloodSpecimenType, ImagingType, ImagingSite, PathologySpecimenType, MolecularTestType,
-    AuditLog, UserProfile, BloodInvestigation, DiscussionPurpose
+    AuditLog, UserProfile, BloodInvestigation, ImagingInvestigation, DiscussionPurpose,
+    Diagnosis, MDTDefaultSchedule, DiseaseCategory, get_next_mdt_date,
+    PathologyInvestigation, MolecularInvestigation, BackupSetting, ReportType
 )
 from mdt.services import generate_next_mdt_id, cascade_diagnosis
 from mdt.forms import ImagingInvestigationForm, BloodInvestigationForm, PathologyInvestigationForm, MolecularInvestigationForm
@@ -226,8 +228,9 @@ class PeadMDTTests(TestCase):
         self.assertEqual(created_user.profile.role, 'Consultant')
         self.assertEqual(created_user.profile.full_name, 'Senior Fellow')
 
-        # 5. Toggle active
-        resp_toggle = admin_client.get(reverse('user_toggle_active', args=[created_user.id]))
+        # 5. Toggle active (POST required)
+        self.assertEqual(admin_client.get(reverse('user_toggle_active', args=[created_user.id])).status_code, 405)
+        resp_toggle = admin_client.post(reverse('user_toggle_active', args=[created_user.id]))
         self.assertEqual(resp_toggle.status_code, 302)
         created_user.refresh_from_db()
         self.assertFalse(created_user.is_active)
@@ -282,17 +285,22 @@ class PeadMDTTests(TestCase):
         self.assertEqual(resp_fail.status_code, 200)
         self.assertTrue(Patient.objects.filter(mr_no='MR_DEL_001').exists())
 
-        # POST with confirmation checkbox deletes patient and cascades
+        # POST with confirmation checkbox soft-deletes patient & child records safely
         resp_success = admin_client.post(reverse('patient_delete', args=[del_patient.mr_no]), {
-            'confirm_delete': 'on'
+            'confirm_delete': 'on',
+            'deletion_reason': 'Duplicate entry test'
         })
         self.assertEqual(resp_success.status_code, 302)
-        self.assertFalse(Patient.objects.filter(mr_no='MR_DEL_001').exists())
-        self.assertFalse(ClinicalDetails.objects.filter(patient__mr_no='MR_DEL_001').exists())
-        self.assertFalse(MDTConsensus.objects.filter(mdt_id='PED20260000055').exists())
+        del_patient.refresh_from_db()
+        self.assertTrue(del_patient.soft_deleted)
+        self.assertEqual(del_patient.deleted_by, 'adminuser')
+        self.assertTrue(ClinicalDetails.objects.filter(patient=del_patient, soft_deleted=True).exists())
+        # First GET consumes flash message; second GET confirms archived patient is hidden from active directory
+        admin_client.get(reverse('patient_search'))
+        self.assertNotContains(admin_client.get(reverse('patient_search')), 'MR_DEL_001')
 
-        # Check deletion logged in audit trail
-        log = AuditLog.objects.filter(action='DELETE_PATIENT', record_ref='MR_DEL_001').first()
+        # Check soft-deletion logged in audit trail
+        log = AuditLog.objects.filter(action='SOFT_DELETE_PATIENT', record_ref='MR_DEL_001').first()
         self.assertIsNotNone(log)
 
     def test_admin_deletion_clinical_presentation(self):
@@ -314,13 +322,15 @@ class PeadMDTTests(TestCase):
         self.assertContains(resp_get, 'Permanent MDT Episode Deletion')
 
         resp_del = admin_client.post(reverse('clinical_delete', args=[clin.clinical_id]), {
-            'confirm_delete': 'on'
+            'confirm_delete': 'on',
+            'deletion_reason': 'Test archive'
         })
         self.assertEqual(resp_del.status_code, 302)
-        self.assertFalse(ClinicalDetails.objects.filter(clinical_id=clin.clinical_id).exists())
+        clin.refresh_from_db()
+        self.assertTrue(clin.soft_deleted)
 
         # Check audit log
-        log = AuditLog.objects.filter(action='DELETE_MDT').first()
+        log = AuditLog.objects.filter(action='SOFT_DELETE_MDT').first()
         self.assertIsNotNone(log)
 
     def test_data_export_endpoints(self):
@@ -346,11 +356,29 @@ class PeadMDTTests(TestCase):
         content_mdt = resp_mdt.content.decode('utf-8-sig')
         self.assertIn('Clinical ID', content_mdt)
 
-        # 4. Investigations CSV Export
+        # 4. Investigations CSV Export (create real investigation rows to verify lookup .name fields)
+        clin_exp = ClinicalDetails.objects.create(
+            patient=self.patient, diagnosis='Osteosarcoma', status='Draft'
+        )
+        b_type, _ = BloodSpecimenType.objects.get_or_create(name='CBC Test')
+        img_type, _ = ImagingType.objects.get_or_create(name='MRI Scan')
+        img_site, _ = ImagingSite.objects.get_or_create(name='Right Femur')
+        p_type, _ = PathologySpecimenType.objects.get_or_create(name='Trucut Biopsy')
+        m_type, _ = MolecularTestType.objects.get_or_create(name='NGS Panel')
+
+        BloodInvestigation.objects.create(clinical_details=clin_exp, test_date=date.today(), specimen_type=b_type, details='Hb 11.2')
+        ImagingInvestigation.objects.create(clinical_details=clin_exp, imaging_date=date.today(), imaging_type=img_type, site=img_site, details='Lesion 4cm', impression='Consistent')
+        PathologyInvestigation.objects.create(clinical_details=clin_exp, path_date=date.today(), specimen_type=p_type, details='Spindle cells')
+        MolecularInvestigation.objects.create(clinical_details=clin_exp, test_date=date.today(), test_type=m_type, details='EWSR1 positive')
+
         resp_inv = admin_client.get(reverse('export_investigations_csv'))
         self.assertEqual(resp_inv.status_code, 200)
         content_inv = resp_inv.content.decode('utf-8-sig')
         self.assertIn('Investigation Type', content_inv)
+        self.assertIn('CBC Test', content_inv)
+        self.assertIn('MRI Scan', content_inv)
+        self.assertIn('Trucut Biopsy', content_inv)
+        self.assertIn('NGS Panel', content_inv)
 
         # 5. Complete ZIP Export
         resp_zip = admin_client.get(reverse('export_all_zip'))
@@ -557,14 +585,25 @@ class PeadMDTTests(TestCase):
         clin.refresh_from_db()
         self.assertNotEqual(clin.diagnosis, 'Ewings Sarcoma Modified')
 
-        # 3. Re-schedule MDT to a new future date -> should unlock!
+        # 3. Re-schedule MDT to a new future date -> requires mandatory reason & unlocks!
         new_future_date = date.today() + timedelta(days=7)
+        # Missing reason is rejected
+        resp_missing_reason = self.client.post(reverse('clinical_reschedule', args=[clin.clinical_id]), {
+            'new_date': new_future_date.strftime('%Y-%m-%d'),
+        })
+        self.assertEqual(resp_missing_reason.status_code, 302)
+        clin.refresh_from_db()
+        self.assertNotEqual(clin.date_mdt_planned, new_future_date)
+
+        # Valid reason succeeds
         resp_resched = self.client.post(reverse('clinical_reschedule', args=[clin.clinical_id]), {
-            'new_date': new_future_date.strftime('%Y-%m-%d')
+            'new_date': new_future_date.strftime('%Y-%m-%d'),
+            'reschedule_reason': 'Awaiting contrast MRI review',
         })
         self.assertEqual(resp_resched.status_code, 302)
         clin.refresh_from_db()
         self.assertEqual(clin.date_mdt_planned, new_future_date)
+        self.assertEqual(clin.reschedule_reason, 'Awaiting contrast MRI review')
 
         # Now regular user can edit again!
         lock_status_reopened = clin.get_lock_status(self.user)
@@ -675,14 +714,15 @@ class PeadMDTTests(TestCase):
         self.assertContains(resp_users, 'Radiation Oncology')
         self.assertContains(resp_users, 'In Panel')
 
-        # Test toggle quick-add endpoint
-        resp_toggle = self.client.get(reverse('user_toggle_quick_add', args=[doc_user.id]))
+        # Test toggle quick-add endpoint (POST required)
+        self.assertEqual(self.client.get(reverse('user_toggle_quick_add', args=[doc_user.id])).status_code, 405)
+        resp_toggle = self.client.post(reverse('user_toggle_quick_add', args=[doc_user.id]))
         self.assertEqual(resp_toggle.status_code, 302)
         profile.refresh_from_db()
         self.assertFalse(profile.in_quick_add_panel)
 
         # Toggle back on
-        self.client.get(reverse('user_toggle_quick_add', args=[doc_user.id]))
+        self.client.post(reverse('user_toggle_quick_add', args=[doc_user.id]))
         profile.refresh_from_db()
         self.assertTrue(profile.in_quick_add_panel)
 
@@ -709,9 +749,1199 @@ class PeadMDTTests(TestCase):
         self.assertContains(resp_cons, 'Dr. Govardhan')
         self.assertContains(resp_cons, 'Quick-add panel:')
 
+    def test_institution_and_disease_category_features(self):
+        from mdt.models import Institution, DiseaseCategory
+        # 1. Verify models & lookups
+        inst_kmio = Institution.objects.create(name='KMIO', display_order=1)
+        inst_igich = Institution.objects.create(name='IGICH', display_order=2)
+        cat_cns = DiseaseCategory.objects.create(name='CNS tumors', display_order=1)
+        cat_wilms = DiseaseCategory.objects.create(name='Wilms', display_order=2)
+
+        # Admin login
+        self.client.login(username='adminuser', password='password123')
+
+        # Check lookup manager for institution and disease_category
+        resp_inst = self.client.get(reverse('lookup_manager_category', args=['institution']))
+        self.assertEqual(resp_inst.status_code, 200)
+        self.assertContains(resp_inst, 'KMIO')
+        self.assertContains(resp_inst, 'IGICH')
+
+        resp_cat = self.client.get(reverse('lookup_manager_category', args=['disease_category']))
+        self.assertEqual(resp_cat.status_code, 200)
+        self.assertContains(resp_cat, 'CNS tumors')
+        self.assertContains(resp_cat, 'Wilms')
+
+        # Check lookup edit view
+        resp_edit_lookup = self.client.post(
+            reverse('lookup_edit', args=['disease_category', cat_cns.id]),
+            {'name': 'CNS Tumours (Brain / Spinal)', 'display_order': 1, 'is_active': 'on'}
+        )
+        self.assertEqual(resp_edit_lookup.status_code, 302)
+        cat_cns.refresh_from_db()
+        self.assertEqual(cat_cns.name, 'CNS Tumours (Brain / Spinal)')
+
+        # Check panel_members removed from lookup categories
+        from mdt.lookup_config import LOOKUP_CONFIG
+        self.assertNotIn('panel_members', LOOKUP_CONFIG)
+        resp_purpose = self.client.get(reverse('lookup_manager_category', args=['purpose']))
+        self.assertNotContains(resp_purpose, 'MDT Quick-Add Panel Members')
+
+        # 2. Test User creation with Institution
+        resp_new_user = self.client.post(reverse('user_create'), {
+            'username': 'drpedwilms',
+            'prefix': 'Dr.',
+            'first_name': 'Anita Roy',
+            'email': 'anita@kmio.org',
+            'password': 'KmioMdtPassword#2026',
+            'role': 'Consultant',
+            'institution': inst_kmio.id,
+            'in_quick_add_panel': 'on'
+        })
+        self.assertEqual(resp_new_user.status_code, 302)
+        user_anita = User.objects.get(username='drpedwilms')
+        self.assertEqual(user_anita.profile.institution.name, 'KMIO')
+
+        # Check User List institution filter
+        resp_users_filter = self.client.get(reverse('user_list') + f'?institution={inst_kmio.id}')
+        self.assertEqual(resp_users_filter.status_code, 200)
+        self.assertContains(resp_users_filter, 'Dr. Anita Roy')
+        self.assertContains(resp_users_filter, 'KMIO')
+
+        # 3. Test Multi-Diagnosis & Disease Category Cascading
+        self.patient.disease_category = cat_cns
+        self.patient.secondary_diagnoses = 'Secondary leptomeningeal metastasis'
+        self.patient.save()
+
+        cascade_diagnosis(
+            self.patient.mr_no,
+            'Medulloblastoma (High Risk)',
+            self.user,
+            disease_category=cat_cns,
+            secondary_diagnoses='Secondary leptomeningeal spread'
+        )
+        self.patient.refresh_from_db()
+        self.assertEqual(self.patient.diagnosis, 'Medulloblastoma (High Risk)')
+        self.assertEqual(self.patient.disease_category.name, 'CNS Tumours (Brain / Spinal)')
+        self.assertEqual(self.patient.secondary_diagnoses, 'Secondary leptomeningeal spread')
+
+        # 4. Test Clinical Follow-up MDT and Pre-populate endpoint
+        clin1 = ClinicalDetails.objects.create(
+            patient=self.patient,
+            height=110.0,
+            weight=18.0,
+            diagnosis='Medulloblastoma',
+            disease_category=cat_cns,
+            secondary_diagnoses='Secondary leptomeningeal spread',
+            presenting_complaints='Headache and vomiting for 2 weeks',
+            examination_findings='Ataxia, papilledema on fundoscopy',
+            prev_tx_history='Completed induction chemo cycle 1',
+            status='Approved',
+            date_mdt_planned=date.today() - timedelta(days=5)
+        )
+        cons1 = MDTConsensus.objects.create(
+            clinical_details=clin1,
+            mdt_id='PED20260000088',
+            attendees='Dr. Govardhan, Dr. Anita Roy',
+            mdt_discussion='Discussed craniospinal irradiation vs surgical re-exploration',
+            consensus='Proceed with CSI 36 Gy followed by boost',
+            followup_actions='MRI spine after 4 weeks',
+            status='Approved',
+            date_mdt_conducted=date.today() - timedelta(days=5)
+        )
+
+        resp_followup = self.client.get(reverse('clinical_create_followup', args=[self.patient.mr_no, clin1.clinical_id]))
+        self.assertEqual(resp_followup.status_code, 200)
+        self.assertContains(resp_followup, 'Previous MDT (Ep #')
+        self.assertContains(resp_followup, 'Pre-populate')
+        self.assertContains(resp_followup, 'Headache and vomiting for 2 weeks')
+        self.assertContains(resp_followup, 'Proceed with CSI 36 Gy')
+        self.assertContains(resp_followup, 'prepopulateFromPreviousMDT')
+
+        # Verify no VariableDoesNotExist crash on default_planned_date
+        resp_new_clin = self.client.get(reverse('clinical_create', args=[self.patient.mr_no]))
+        self.assertEqual(resp_new_clin.status_code, 200)
+
+        # 5. Test Live Presentation Screen Lock & Admin Override
+        # Non-admin viewing approved consensus: edit controls should be locked
+        self.client.login(username='drtest', password='password123')
+        resp_live_locked = self.client.get(reverse('live_presentation', args=[cons1.consensus_id]))
+        self.assertEqual(resp_live_locked.status_code, 200)
+        self.assertContains(resp_live_locked, 'Editing is locked')
+        self.assertNotContains(resp_live_locked, 'Save Meeting Progress')
+
+        # Admin viewing approved consensus: gets Edit (Admin) button
+        self.client.login(username='adminuser', password='password123')
+        resp_live_admin = self.client.get(reverse('live_presentation', args=[cons1.consensus_id]))
+        self.assertEqual(resp_live_admin.status_code, 200)
+        self.assertContains(resp_live_admin, 'Edit (Admin)')
+
+        # Admin entering edit mode (?edit=1)
+        resp_live_edit = self.client.get(reverse('live_presentation', args=[cons1.consensus_id]) + '?edit=1')
+        self.assertEqual(resp_live_edit.status_code, 200)
+        self.assertContains(resp_live_edit, 'Admin Override')
+        self.assertContains(resp_live_edit, 'Save Changes (Admin Override)')
+
+        # Admin submitting updated notes with override
+        resp_live_save = self.client.post(
+            reverse('live_presentation', args=[cons1.consensus_id]),
+            {
+                'admin_override': '1',
+                'attendees': 'Dr. Govardhan, Dr. Anita Roy, Dr. Lokesh',
+                'mdt_discussion': 'Updated discussion notes by Admin',
+                'consensus': 'Updated consensus by Admin',
+                'followup_actions': 'Follow-up actions updated'
+            }
+        )
+        self.assertEqual(resp_live_save.status_code, 302)
+        cons1.refresh_from_db()
+        self.assertIn('Dr. Lokesh', cons1.attendees)
+        self.assertEqual(cons1.consensus, 'Updated consensus by Admin')
+
+        # 6. Test Reports display 'Height / Weight:' instead of 'Anthropometry:'
+        resp_full_rpt = self.client.get(reverse('report_mdt_full', args=[cons1.consensus_id]))
+        self.assertEqual(resp_full_rpt.status_code, 200)
+        self.assertContains(resp_full_rpt, 'Height / Weight:')
+        self.assertNotContains(resp_full_rpt, 'Anthropometry:')
+
+    def test_mdt_finalization_lock_and_followup_compact_summary(self):
+        """Test finalization locking, height pre-population, and compact follow-up MDT summary."""
+        self.client.login(username='adminuser', password='password123')
+
+        # 1. Height pre-population on every encounter
+        # Patient already has height recorded in clin1 from previous setup or let's create an encounter
+        patient = Patient.objects.create(
+            mr_no='MR_HT_TEST',
+            name='HeightTest Kid',
+            sex='M',
+            date_of_birth=date.today() - timedelta(days=365 * 5),
+            diagnosis='Neuroblastoma',
+            primary_treatment_site='Abdomen',
+            state=self.state,
+            district=self.district
+        )
+        self.assertIsNone(patient.get_latest_height())
+
+        # First encounter records height 115.5 cm
+        clin_enc1 = ClinicalDetails.objects.create(
+            patient=patient,
+            diagnosis='Neuroblastoma',
+            height=115.5,
+            weight=19.2,
+            stage='Stage 4',
+            status='Approved',
+            date_mdt_planned=date.today() + timedelta(days=7)
+        )
+        self.assertEqual(patient.get_latest_height(), 115.5)
+
+        # Subsequent new clinical presentation shows last height as reference hint, NOT stale value prefilled
+        resp_new_clin = self.client.get(reverse('clinical_create', args=[patient.mr_no]))
+        self.assertEqual(resp_new_clin.status_code, 200)
+        self.assertContains(resp_new_clin, 'Last: 115.5 cm')
+        self.assertNotContains(resp_new_clin, 'value="115.5"')
+
+        # Follow-up encounter creation also shows last height hint without prefilling stale value
+        resp_followup_clin = self.client.get(reverse('clinical_create_followup', args=[patient.mr_no, clin_enc1.clinical_id]))
+        self.assertEqual(resp_followup_clin.status_code, 200)
+        self.assertContains(resp_followup_clin, 'Last: 115.5 cm')
+        self.assertNotContains(resp_followup_clin, 'value="115.5"')
+        # Check compact summary table is rendered
+        self.assertContains(resp_followup_clin, 'table-sm')
+        self.assertContains(resp_followup_clin, 'Previous MDT (Ep #')
+        self.assertContains(resp_followup_clin, 'Pre-populate')
+
+        # 2. MDT Finalized -> Locked: Search page shows Finalized (Locked) and no Re-schedule button
+        cons_enc1 = MDTConsensus.objects.create(
+            clinical_details=clin_enc1,
+            mdt_id='PED20260000099',
+            attendees='Dr. Govardhan',
+            mdt_discussion='Discussion notes',
+            consensus='Consensus text',
+            status='Approved',
+            date_mdt_conducted=date.today()
+        )
+        self.assertTrue(clin_enc1.is_finalized)
+        lock_status = clin_enc1.get_lock_status()
+        self.assertFalse(lock_status['can_edit'])
+        self.assertTrue(lock_status['is_locked'])
+        self.assertIn('Finalized', lock_status['badge_text'])
+
+        resp_search = self.client.get(reverse('patient_search') + f'?q={patient.mr_no}')
+        self.assertEqual(resp_search.status_code, 200)
+        self.assertContains(resp_search, 'Finalized')
+        # Re-schedule button must NOT be present
+        self.assertNotContains(resp_search, 'Re-schedule')
+
+        # 3. MDT Consensus page locking when finalized
+        # Viewing consensus when approved: inputs disabled, shows Edit (Admin) button
+        resp_cons = self.client.get(reverse('consensus_edit', args=[cons_enc1.consensus_id]))
+        self.assertEqual(resp_cons.status_code, 200)
+        self.assertContains(resp_cons, 'Approved & Finalized (Locked)')
+        self.assertContains(resp_cons, 'Edit (Admin)')
+        self.assertContains(resp_cons, 'disabled')
+
+        # Non-admin user cannot edit or override
+        self.client.login(username='drtest', password='password123')
+        resp_cons_dr = self.client.get(reverse('consensus_edit', args=[cons_enc1.consensus_id]))
+        self.assertEqual(resp_cons_dr.status_code, 200)
+        self.assertNotContains(resp_cons_dr, 'Edit (Admin)')
+        # Dr POST fails/blocks
+        resp_post_dr = self.client.post(
+            reverse('consensus_edit', args=[cons_enc1.consensus_id]),
+            {'consensus': 'Malicious modification'}
+        )
+        self.assertEqual(resp_post_dr.status_code, 302)
+        cons_enc1.refresh_from_db()
+        self.assertEqual(cons_enc1.consensus, 'Consensus text')  # Unchanged!
+
+        # Admin override mode (?edit=1)
+        self.client.login(username='adminuser', password='password123')
+        resp_cons_admin_edit = self.client.get(reverse('consensus_edit', args=[cons_enc1.consensus_id]) + '?edit=1')
+        self.assertEqual(resp_cons_admin_edit.status_code, 200)
+        self.assertContains(resp_cons_admin_edit, 'Admin Override Mode')
+        self.assertContains(resp_cons_admin_edit, 'Save Changes (Admin Override)')
+
+        # Admin saves override
+        resp_admin_save = self.client.post(
+            reverse('consensus_edit', args=[cons_enc1.consensus_id]),
+            {
+                'action': 'admin_override_save',
+                'admin_override': '1',
+                'consensus': 'Updated Consensus by Admin',
+                'mdt_discussion': 'Updated Discussion by Admin',
+                'attendees': 'Dr. Govardhan',
+                'status': 'Approved',
+                'date_mdt_conducted': date.today().strftime('%Y-%m-%d'),
+            }
+        )
+        self.assertEqual(resp_admin_save.status_code, 302)
+        cons_enc1.refresh_from_db()
+        self.assertEqual(cons_enc1.consensus, 'Updated Consensus by Admin')
+
+    def test_gynae_diagnosis_and_mdt_by_date_and_schedule(self):
+        # 1. Gynae-style Diagnosis Model & Views
+        cat_cns, _ = DiseaseCategory.objects.get_or_create(name='CNS Tumors', defaults={'display_order': 1})
+        cat_bone, _ = DiseaseCategory.objects.get_or_create(name='Bone Tumors', defaults={'display_order': 2})
+
+        # Test initial diagnosis creation
+        diag1 = Diagnosis.objects.create(
+            patient=self.patient,
+            diagnosis_description='Medulloblastoma (WNT-activated)',
+            disease_category=cat_cns,
+            primary_site='Brain',
+            histology='Medulloblastoma, classic',
+            grade='Grade IV',
+            stage_text='M0',
+            is_current=True,
+            entered_by='drtest'
+        )
+        self.patient.refresh_from_db()
+        self.assertEqual(self.patient.get_primary_diagnosis(), diag1)
+        self.assertEqual(self.patient.diagnosis, 'Medulloblastoma (WNT-activated)')
+        self.assertEqual(self.patient.disease_category, cat_cns)
+
+        # Attach clinical episode with pathology and molecular investigations to verify auto-suggestions
+        clin_with_inv = ClinicalDetails.objects.create(
+            patient=self.patient,
+            diagnosis='Medulloblastoma',
+            status='Draft'
+        )
+        PathologyInvestigation.objects.create(
+            clinical_details=clin_with_inv,
+            path_date=date.today(),
+            specimen_type=self.path_specimen,
+            details='Histology shows classic medulloblastoma features',
+            impression='Medulloblastoma Grade IV'
+        )
+        MolecularInvestigation.objects.create(
+            clinical_details=clin_with_inv,
+            test_date=date.today(),
+            test_type=self.mol_type,
+            details='WNT pathway activation confirmed via IHC / Sequencing',
+            impression='WNT-activated subtype'
+        )
+        resp_diag_get = self.client.get(reverse('diagnosis_detail', args=[self.patient.mr_no]))
+        self.assertEqual(resp_diag_get.status_code, 200)
+        self.assertContains(resp_diag_get, 'Medulloblastoma Grade IV')
+        self.assertContains(resp_diag_get, 'WNT-activated subtype')
+
+        # Create second diagnosis via diagnosis_detail_view POST
+        resp_post_diag2 = self.client.post(
+            reverse('diagnosis_detail', args=[self.patient.mr_no]),
+            {
+                'diagnosis_description': 'Osteosarcoma (Metachronous)',
+                'disease_category': str(cat_bone.id),
+                'primary_site': 'Femur',
+                'laterality': 'Right',
+                'histology': 'Osteosarcoma, conventional',
+                'grade': 'High Grade',
+                'stage_text': 'Stage IIB',
+                't_status': 'T2',
+                'n_status': 'N0',
+                'm_status': 'M0',
+                'comments': 'Secondary presentation',
+                'is_current': '1'  # Make it primary
+            }
+        )
+        self.assertEqual(resp_post_diag2.status_code, 302)
+        diag2 = Diagnosis.objects.filter(patient=self.patient, diagnosis_description__contains='Osteosarcoma').first()
+        self.assertIsNotNone(diag2)
+        self.assertTrue(diag2.is_current)
+
+        # Diag 1 should now be non-primary
+        diag1.refresh_from_db()
+        self.assertFalse(diag1.is_current)
+
+        # Patient primary diagnosis should cascade
+        self.patient.refresh_from_db()
+        self.assertEqual(self.patient.diagnosis, 'Osteosarcoma (Metachronous)')
+        self.assertEqual(self.patient.disease_category, cat_bone)
+
+        # Test diagnosis edit view
+        resp_edit_get = self.client.get(reverse('diagnosis_edit', args=[self.patient.mr_no, diag2.pk]))
+        self.assertEqual(resp_edit_get.status_code, 200)
+        self.assertContains(resp_edit_get, 'Osteosarcoma (Metachronous)')
+
+        resp_edit_post = self.client.post(
+            reverse('diagnosis_edit', args=[self.patient.mr_no, diag2.pk]),
+            {
+                'diagnosis_description': 'Osteoblastic Osteosarcoma (Right Femur)',
+                'disease_category': str(cat_bone.id),
+                'primary_site': 'Femur',
+                'laterality': 'Right',
+                'histology': 'Osteosarcoma, conventional',
+                'grade': 'High Grade',
+                'stage_text': 'Stage IIB',
+                'is_current': '1'
+            }
+        )
+        self.assertEqual(resp_edit_post.status_code, 302)
+        diag2.refresh_from_db()
+        self.assertEqual(diag2.diagnosis_description, 'Osteoblastic Osteosarcoma (Right Femur)')
+
+        # Test set primary
+        resp_set_primary = self.client.post(reverse('diagnosis_set_primary', args=[self.patient.mr_no, diag1.pk]))
+        self.assertEqual(resp_set_primary.status_code, 302)
+        diag1.refresh_from_db()
+        diag2.refresh_from_db()
+        self.assertTrue(diag1.is_current)
+        self.assertFalse(diag2.is_current)
+
+        # Test diagnosis delete (soft delete)
+        resp_del = self.client.post(reverse('diagnosis_delete', args=[self.patient.mr_no, diag1.pk]))
+        self.assertEqual(resp_del.status_code, 302)
+        diag1.refresh_from_db()
+        self.assertTrue(diag1.soft_deleted)
+        # Remaining non-deleted diagnosis (diag2) should be auto-promoted to primary
+        diag2.refresh_from_db()
+        self.assertTrue(diag2.is_current)
+
+        # 2. MDT Schedule Settings & get_next_mdt_date
+        # Default is Thursday (day 3)
+        sched = MDTDefaultSchedule.get_solo()
+        self.assertEqual(sched.day_of_week, 3)
+
+        next_date = get_next_mdt_date()
+        # Today or next occurrence must be Thursday (weekday 3)
+        self.assertEqual(next_date.weekday(), 3)
+        self.assertTrue(next_date >= date.today())
+        if date.today().weekday() == 3:
+            self.assertEqual(next_date, date.today())
+        else:
+            self.assertTrue(next_date > date.today())
+
+        # Test admin modification of schedule settings
+        self.client.login(username='adminuser', password='password123')
+        resp_sched_post = self.client.post(
+            reverse('mdt_schedule_settings'),
+            {
+                'day_of_week': '4',  # Friday
+                'meeting_time': '16:00',
+                'lock_time': '16:00',
+                'notes': 'Institutional change to Fridays'
+            }
+        )
+        self.assertEqual(resp_sched_post.status_code, 302)
+        sched.refresh_from_db()
+        self.assertEqual(sched.day_of_week, 4)
+        next_friday = get_next_mdt_date()
+        self.assertEqual(next_friday.weekday(), 4)
+
+        # Revert back to Thursday
+        self.client.post(
+            reverse('mdt_schedule_settings'),
+            {
+                'day_of_week': '3',  # Thursday
+                'meeting_time': '17:00',
+                'lock_time': '17:00',
+                'notes': 'Weekly Thursday MDT'
+            }
+        )
+        sched.refresh_from_db()
+        self.assertEqual(sched.day_of_week, 3)
+
+        # 3. MDT Search by Date View
+        thursday_target = get_next_mdt_date()
+        # Create a planned clinical details episode for this thursday
+        clin_date_test = ClinicalDetails.objects.create(
+            patient=self.patient,
+            date_mdt_planned=thursday_target,
+            diagnosis='Osteoblastic Osteosarcoma (Right Femur)',
+            status='Scheduled'
+        )
+
+        resp_mdt_date = self.client.get(
+            reverse('mdt_by_date') + f"?from_date={thursday_target:%Y-%m-%d}&to_date={thursday_target:%Y-%m-%d}"
+        )
+        self.assertEqual(resp_mdt_date.status_code, 200)
+        self.assertContains(resp_mdt_date, thursday_target.strftime('%d-%b-%Y'))
+        self.assertContains(resp_mdt_date, self.patient.mr_no)
+        self.assertContains(resp_mdt_date, 'Cases in Range')
+
+        # 4. Text box width <= 30% screen constraint & Recorded Diagnosis Selector on Clinical Form
+        resp_clin_new = self.client.get(reverse('clinical_create', args=[self.patient.mr_no]))
+        self.assertEqual(resp_clin_new.status_code, 200)
+        self.assertContains(resp_clin_new, 'select_recorded_diagnosis')
+        self.assertContains(resp_clin_new, 'Manage Diagnoses')
+
+        # Check CSS file has strict max-width <= 30% of 15" screen (min(30vw, 420px))
+        import os
+        from django.conf import settings
+        css_path = os.path.join(settings.BASE_DIR, 'static', 'css', 'compact_clinical.css')
+        with open(css_path, 'r', encoding='utf-8') as f:
+            css_content = f.read()
+        self.assertIn('max-width: min(30vw, 420px) !important;', css_content)
+
+    def test_backup_and_restore_system(self):
+        import os
+        import tempfile
+        import zipfile
+        from mdt.models import BackupSetting
+        from mdt.backup_service import create_backup, list_backups, restore_backup, get_directory_stats
+
+        with tempfile.TemporaryDirectory() as temp_backup_dir:
+            # 1. Test BackupSetting model
+            setting = BackupSetting.get_settings()
+            setting.backup_directory = temp_backup_dir
+            setting.save()
+            self.assertEqual(setting.get_active_directory(), temp_backup_dir)
+
+            # Test directory stats
+            stats = get_directory_stats(temp_backup_dir)
+            self.assertIn('free_gb', stats)
+            self.assertIn('total_gb', stats)
+
+            # 2. Test create_backup service
+            res = create_backup(target_dir=temp_backup_dir, user=self.admin)
+            self.assertTrue(res['success'])
+            self.assertTrue(os.path.exists(res['filepath']))
+            self.assertTrue(zipfile.is_zipfile(res['filepath']))
+
+            with zipfile.ZipFile(res['filepath'], 'r') as zf:
+                self.assertIn('db.sqlite3', zf.namelist())
+                self.assertIn('manifest.json', zf.namelist())
+
+            # Verify audit log
+            bk_log = AuditLog.objects.filter(action='CREATE_BACKUP').first()
+            self.assertIsNotNone(bk_log)
+
+            # 3. Test list_backups service
+            backups = list_backups(target_dir=temp_backup_dir)
+            self.assertEqual(len(backups), 1)
+            self.assertEqual(backups[0]['filename'], res['filename'])
+            self.assertTrue(backups[0]['is_valid'])
+            self.assertIsNotNone(backups[0]['manifest'])
+
+            # 4. Test Backup Manager View (Admin vs Non-Admin)
+            # Non-admin gets redirected
+            self.client.login(username='drtest', password='password123')
+            resp_nonadmin = self.client.get(reverse('backup_manager'))
+            self.assertEqual(resp_nonadmin.status_code, 302)
+
+            # Admin gets 200
+            self.client.login(username='adminuser', password='password123')
+            resp_admin = self.client.get(reverse('backup_manager'))
+            self.assertEqual(resp_admin.status_code, 200)
+            self.assertContains(resp_admin, 'Database Backup & Restore Console')
+            self.assertContains(resp_admin, res['filename'])
+
+            # Test POST create_backup via view
+            resp_create_post = self.client.post(
+                reverse('backup_manager'),
+                {'action': 'create_backup'}
+            )
+            self.assertEqual(resp_create_post.status_code, 302)
+            self.assertEqual(len(list_backups(temp_backup_dir)), 2)
+
+            # Test POST save_settings via view
+            resp_settings_post = self.client.post(
+                reverse('backup_manager'),
+                {
+                    'action': 'save_settings',
+                    'backup_directory': temp_backup_dir,
+                    'include_media': '1',
+                    'auto_backup_on_mdt_finalization': '1'
+                }
+            )
+            self.assertEqual(resp_settings_post.status_code, 302)
+            setting.refresh_from_db()
+            self.assertTrue(setting.auto_backup_on_mdt_finalization)
+
+            # 5. Test restore_backup service & safety snapshot
+            initial_backups_count = len(list_backups(temp_backup_dir))
+            restore_res = restore_backup(res['filepath'], user=self.admin)
+            self.assertTrue(restore_res['success'])
+            self.assertIn('PreRestore_SafetySnapshot_', restore_res['safety_snapshot'])
+
+            # Safety snapshot should now exist in the backup directory
+            new_backups_count = len(list_backups(temp_backup_dir))
+            self.assertEqual(new_backups_count, initial_backups_count + 1)
+
+            # Test restore view requires 'RESTORE' confirmation
+            resp_restore_fail = self.client.post(
+                reverse('backup_manager'),
+                {
+                    'action': 'restore_local',
+                    'filename': res['filename'],
+                    'confirm_restore': 'wrong'
+                }
+            )
+            self.assertEqual(resp_restore_fail.status_code, 302)
+
+            # Test backup download view
+            resp_download = self.client.get(reverse('backup_download', args=[res['filename']]))
+            self.assertEqual(resp_download.status_code, 200)
+            self.assertEqual(resp_download['Content-Type'], 'application/zip')
+            resp_download.close()
+
+            # Test delete backup action
+            resp_delete = self.client.post(
+                reverse('backup_manager'),
+                {
+                    'action': 'delete_backup',
+                    'filename': res['filename']
+                }
+            )
+            self.assertEqual(resp_delete.status_code, 302)
+            self.assertFalse(os.path.exists(res['filepath']))
+
+    def test_smart_merge_backup_avoid_duplication_and_update_incomplete(self):
+        """
+        Verify the Smart Merge system:
+        1. Never duplicates patients (matches by mr_no).
+        2. Safely updates incomplete/missing fields without clobbering valid data.
+        3. Imports new patients, diagnoses, and presentations.
+        4. Takes an automatic pre-merge safety snapshot.
+        5. Handles 'merge_local' and 'merge_upload' view actions.
+        """
+        import os
+        import tempfile
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from mdt.models import BackupSetting, Patient, DiseaseCategory, ClinicalDetails
+        from mdt.backup_service import create_backup, merge_backup_into_database, list_backups
+
+        with tempfile.TemporaryDirectory() as temp_backup_dir:
+            setting = BackupSetting.get_settings()
+            setting.backup_directory = temp_backup_dir
+            setting.save()
+
+            category = DiseaseCategory.objects.create(name="Sarcomas", display_order=1)
+
+            # Patient A: Complete details
+            pt_a = Patient.objects.create(
+                mr_no="MR-MERGE-A",
+                name="Patient Alpha",
+                sex="M",
+                date_of_birth=date(2018, 5, 12),
+                phone="9876543210",
+                address="100 Medical Enclave",
+                primary_treatment_site="Abdomen",
+                laterality="Left",
+                disease_category=category
+            )
+
+            # Patient B: New patient to be merged later
+            pt_b = Patient.objects.create(
+                mr_no="MR-MERGE-B",
+                name="Patient Beta",
+                sex="F",
+                date_of_birth=date(2019, 8, 20),
+                phone="9123456780",
+                address="200 Pediatric Lane",
+                primary_treatment_site="Brain",
+                laterality="Central"
+            )
+
+            # Create an initial backup containing Patient A (complete) and Patient B
+            bk_res = create_backup(target_dir=temp_backup_dir, user=self.admin)
+            self.assertTrue(bk_res['success'])
+            backup_file_path = bk_res['filepath']
+            backup_filename = bk_res['filename']
+
+            # Now modify active database:
+            # 1. Clear Patient A's phone and address (simulating incomplete data in active DB)
+            pt_a.phone = ""
+            pt_a.address = ""
+            pt_a.save()
+
+            # 2. Delete Patient B from active DB (simulating a record present in backup but missing in active DB)
+            pt_b.delete()
+
+            self.assertEqual(Patient.objects.filter(mr_no="MR-MERGE-A").count(), 1)
+            self.assertEqual(Patient.objects.filter(mr_no="MR-MERGE-B").count(), 0)
+            pt_a_before = Patient.objects.get(mr_no="MR-MERGE-A")
+            self.assertEqual(pt_a_before.phone, "")
+            self.assertEqual(pt_a_before.address, "")
+
+            # Run Smart Merge
+            merge_res = merge_backup_into_database(backup_file_path, user=self.admin)
+            self.assertTrue(merge_res['success'])
+            self.assertEqual(merge_res['patients_added'], 1)  # Patient B was added
+            self.assertEqual(merge_res['patients_updated'], 1)  # Patient A was enriched with missing phone & address
+            self.assertIn('PreMerge_SafetySnapshot_', merge_res['safety_snapshot'])
+
+            # Verify Patient A: NO DUPLICATE and incomplete fields were filled!
+            self.assertEqual(Patient.objects.filter(mr_no="MR-MERGE-A").count(), 1)
+            pt_a_after = Patient.objects.get(mr_no="MR-MERGE-A")
+            self.assertEqual(pt_a_after.phone, "9876543210")
+            self.assertEqual(pt_a_after.address, "100 Medical Enclave")
+            self.assertEqual(pt_a_after.name, "Patient Alpha")  # Existing name preserved
+
+            # Verify Patient B: successfully imported
+            self.assertEqual(Patient.objects.filter(mr_no="MR-MERGE-B").count(), 1)
+            pt_b_after = Patient.objects.get(mr_no="MR-MERGE-B")
+            self.assertEqual(pt_b_after.name, "Patient Beta")
+
+            # Test merge_local action via view
+            self.client.login(username='adminuser', password='password123')
+            resp_merge_local = self.client.post(
+                reverse('backup_manager'),
+                {
+                    'action': 'merge_local',
+                    'filename': backup_filename
+                }
+            )
+            self.assertEqual(resp_merge_local.status_code, 302)
+
+            # Test merge_upload action via view
+            with open(backup_file_path, 'rb') as f:
+                uploaded_zip = SimpleUploadedFile(
+                    "uploaded_backup.zip",
+                    f.read(),
+                    content_type="application/zip"
+                )
+            resp_merge_upload = self.client.post(
+                reverse('backup_manager'),
+                {
+                    'action': 'merge_upload',
+                    'backup_file': uploaded_zip
+                }
+            )
+            self.assertEqual(resp_merge_upload.status_code, 302)
+
+            # Check Backup Manager UI elements
+            resp_ui = self.client.get(reverse('backup_manager'))
+            self.assertEqual(resp_ui.status_code, 200)
+            self.assertContains(resp_ui, "Import & Smart Merge Backup Archive (.zip)")
+            self.assertContains(resp_ui, "ZERO DUPLICATES")
+            self.assertContains(resp_ui, "Smart Merge")
 
 
 
 
 
 
+
+
+
+
+
+
+
+class PeadMDTSecurityAndRBACTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_superuser(username='sec_admin', password='StrongAdmin#2026!', email='admin@kmio.org')
+        UserProfile.objects.create(user=self.admin, role='Admin', full_name='Admin User')
+
+        self.subadmin = User.objects.create_user(username='sec_subadmin', password='StrongUser#2026!')
+        UserProfile.objects.create(user=self.subadmin, role='SubAdmin', full_name='Dr. SubAdmin', prefix='Dr.')
+
+        self.consultant = User.objects.create_user(username='sec_consult', password='StrongUser#2026!')
+        UserProfile.objects.create(user=self.consultant, role='Consultant', full_name='Dr. Consultant', prefix='Dr.')
+
+        self.resident = User.objects.create_user(username='sec_resident', password='StrongUser#2026!')
+        UserProfile.objects.create(user=self.resident, role='Resident', full_name='Dr. Resident', prefix='Dr.')
+
+        self.nurse = User.objects.create_user(username='sec_nurse', password='StrongUser#2026!')
+        UserProfile.objects.create(user=self.nurse, role='Nursing', full_name='Sr. Nurse')
+
+        self.frontdesk = User.objects.create_user(username='sec_front', password='StrongUser#2026!')
+        UserProfile.objects.create(user=self.frontdesk, role='Front Desk', full_name='Desk Staff')
+
+        self.patient = Patient.objects.create(
+            mr_no='MR_SEC_001',
+            name='Security Test Child',
+            sex='F',
+            date_of_birth=date.today() - timedelta(days=1000),
+            diagnosis='Osteosarcoma',
+            entered_by='sec_admin'
+        )
+        self.blood_spec = BloodSpecimenType.objects.create(name='Serum Panel')
+        self.clinical = ClinicalDetails.objects.create(
+            patient=self.patient,
+            diagnosis='Osteosarcoma',
+            status='Scheduled',
+            mdt_id='PED20260000901',
+            date_mdt_planned=date.today() + timedelta(days=3),
+            entered_by='sec_admin'
+        )
+        self.consensus = MDTConsensus.objects.create(
+            clinical_details=self.clinical,
+            mdt_id='PED20260000901',
+            status='Draft',
+            entered_by='sec_admin'
+        )
+
+    def test_subadmin_equals_consultant_no_admin_privileges(self):
+        client = Client()
+        client.login(username='sec_subadmin', password='StrongUser#2026!')
+
+        # SubAdmin is denied Admin-only consoles
+        for url_name, args in [
+            ('user_list', []),
+            ('lookup_manager', []),
+            ('backup_manager', []),
+            ('export_hub', []),
+            ('audit_log_view', []),
+            ('patient_delete', [self.patient.mr_no]),
+            ('clinical_delete', [self.clinical.clinical_id]),
+        ]:
+            resp = client.get(reverse(url_name, args=args))
+            self.assertNotEqual(resp.status_code, 200, f"SubAdmin unexpectedly accessed {url_name}")
+
+        # SubAdmin CAN create/edit clinical, reschedule with reason, and approve consensus like Consultant
+        resp_resched = client.post(reverse('clinical_reschedule', args=[self.clinical.clinical_id]), {
+            'new_date': (date.today() + timedelta(days=5)).strftime('%Y-%m-%d'),
+            'reschedule_reason': 'Need PET-CT correlation',
+        })
+        self.assertEqual(resp_resched.status_code, 302)
+        self.clinical.refresh_from_db()
+        self.assertEqual(self.clinical.reschedule_reason, 'Need PET-CT correlation')
+
+    def test_role_rbac_boundaries(self):
+        # Front Desk cannot create clinical presentation or edit consensus
+        fd_client = Client()
+        fd_client.login(username='sec_front', password='StrongUser#2026!')
+        self.assertEqual(fd_client.get(reverse('clinical_create', args=[self.patient.mr_no])).status_code, 302)
+        self.assertEqual(fd_client.get(reverse('consensus_edit', args=[self.consensus.consensus_id])).status_code, 302)
+        self.assertEqual(fd_client.get(reverse('patient_create')).status_code, 200)
+
+        # Nursing can view clinical & add investigations, but cannot edit clinical or post consensus edits
+        nurse_client = Client()
+        nurse_client.login(username='sec_nurse', password='StrongUser#2026!')
+        self.assertEqual(nurse_client.get(reverse('clinical_create', args=[self.patient.mr_no])).status_code, 302)
+        self.assertEqual(nurse_client.get(reverse('blood_add', args=[self.clinical.clinical_id])).status_code, 200)
+        resp_nurse_cons = nurse_client.post(reverse('consensus_edit', args=[self.consensus.consensus_id]), {
+            'action': 'save_draft',
+            'mdt_discussion': 'Unauthorized Nurse Edit',
+        })
+        self.assertEqual(resp_nurse_cons.status_code, 302)
+        self.consensus.refresh_from_db()
+        self.assertNotEqual(self.consensus.mdt_discussion, 'Unauthorized Nurse Edit')
+
+        # Resident can draft consensus & reschedule with reason, but CANNOT approve consensus
+        res_client = Client()
+        res_client.login(username='sec_resident', password='StrongUser#2026!')
+        resp_approve_denied = res_client.post(reverse('consensus_edit', args=[self.consensus.consensus_id]), {
+            'action': 'approve',
+            'date_mdt_conducted': date.today().strftime('%Y-%m-%d'),
+            'attendees': 'Dr. Resident',
+            'mdt_discussion': 'Discussed.',
+            'consensus': 'Plan A',
+        })
+        self.assertEqual(resp_approve_denied.status_code, 302)
+        self.consensus.refresh_from_db()
+        self.assertEqual(self.consensus.status, 'Draft')
+
+    def test_consensus_admin_override_creates_version_snapshot_and_on_commit_safe(self):
+        consult_client = Client()
+        consult_client.login(username='sec_consult', password='StrongUser#2026!')
+        with self.captureOnCommitCallbacks(execute=True):
+            resp_app = consult_client.post(reverse('consensus_edit', args=[self.consensus.consensus_id]), {
+                'action': 'approve',
+                'date_mdt_conducted': date.today().strftime('%Y-%m-%d'),
+                'attendees': 'Dr. A (Med Onc), Dr. B (Surg Onc), Dr. C (Radiology)',
+                'mdt_discussion': 'Initial panel discussion',
+                'consensus': 'Original Approved Consensus',
+            })
+        self.assertEqual(resp_app.status_code, 302)
+        self.consensus.refresh_from_db()
+        self.assertEqual(self.consensus.status, 'Approved')
+
+        # SubAdmin / Consultant cannot override after approval
+        sub_client = Client()
+        sub_client.login(username='sec_subadmin', password='StrongUser#2026!')
+        sub_client.post(reverse('consensus_edit', args=[self.consensus.consensus_id]), {
+            'action': 'admin_override_save',
+            'admin_override': '1',
+            'date_mdt_conducted': date.today().strftime('%Y-%m-%d'),
+            'attendees': 'Dr. SubAdmin',
+            'mdt_discussion': 'Tampered',
+            'consensus': 'Tampered Consensus',
+        })
+        self.consensus.refresh_from_db()
+        self.assertEqual(self.consensus.consensus, 'Original Approved Consensus')
+
+        # Admin override succeeds and records immutable MDTConsensusVersion snapshot
+        admin_client = Client()
+        admin_client.login(username='sec_admin', password='StrongAdmin#2026!')
+        admin_client.post(reverse('consensus_edit', args=[self.consensus.consensus_id]), {
+            'action': 'admin_override_save',
+            'admin_override': '1',
+            'admin_edit_reason': 'Corrected pathology addendum',
+            'date_mdt_conducted': date.today().strftime('%Y-%m-%d'),
+            'attendees': 'Dr. A (Med Onc), Dr. B (Surg Onc), Dr. C (Radiology)',
+            'mdt_discussion': 'Initial panel discussion',
+            'consensus': 'Revised Approved Consensus',
+        })
+        self.consensus.refresh_from_db()
+        self.assertEqual(self.consensus.consensus, 'Revised Approved Consensus')
+        ver = MDTConsensusVersion.objects.filter(consensus=self.consensus).first()
+        self.assertIsNotNone(ver)
+        self.assertEqual(ver.edit_reason, 'Corrected pathology addendum')
+        self.assertEqual(ver.previous_data['consensus'], 'Original Approved Consensus')
+        self.assertEqual(ver.new_data['consensus'], 'Revised Approved Consensus')
+        self.assertIn('consensus', ver.changed_fields)
+
+    def test_protected_media_and_xss_and_login_hardening(self):
+        import os
+        from django.conf import settings
+        # 1. Protected /media/ download check
+        os.makedirs(settings.MEDIA_ROOT, exist_ok=True)
+        test_rel = 'test_protected_report.txt'
+        test_abs = os.path.join(settings.MEDIA_ROOT, test_rel)
+        with open(test_abs, 'wb') as f:
+            f.write(b'confidential report')
+        try:
+            anon = Client()
+            resp_anon = anon.get(f'/media/{test_rel}')
+            self.assertEqual(resp_anon.status_code, 302)
+            self.assertIn('/login', resp_anon.url)
+
+            fd_client = Client()
+            fd_client.login(username='sec_front', password='StrongUser#2026!')
+            self.assertEqual(fd_client.get(f'/media/{test_rel}').status_code, 403)
+
+            c_client = Client()
+            c_client.login(username='sec_consult', password='StrongUser#2026!')
+            resp_ok = c_client.get(f'/media/{test_rel}')
+            self.assertEqual(resp_ok.status_code, 200)
+            self.assertEqual(b''.join(resp_ok.streaming_content), b'confidential report')
+            self.assertEqual(c_client.get('/media/../manage.py').status_code, 404)
+        finally:
+            if os.path.exists(test_abs):
+                os.remove(test_abs)
+
+        # 2. Login open redirect + lockout check
+        anon = Client()
+        for _ in range(5):
+            anon.post(reverse('login'), {'username': 'sec_consult', 'password': 'wrongpassword'})
+        resp_locked = anon.post(reverse('login'), {'username': 'sec_consult', 'password': 'StrongUser#2026!'})
+        self.assertEqual(resp_locked.status_code, 200)
+        self.assertContains(resp_locked, 'temporarily locked; please try again later')
+        self.assertTrue(AuditLog.objects.filter(action='LOGIN_BLOCKED_LOCKED', record_ref='sec_consult').exists())
+
+        resp_redir = anon.post(
+            reverse('login') + '?next=https://evil.example/phish',
+            {'username': 'sec_resident', 'password': 'StrongUser#2026!'}
+        )
+        self.assertEqual(resp_redir.status_code, 302)
+        self.assertFalse(resp_redir.url.startswith('https://evil.example'))
+
+        # 3. Follow-up json_script XSS escaping check
+        self.clinical.diagnosis = '</script><script>alert("xss")</script>'
+        self.clinical.save()
+        c_client = Client()
+        c_client.login(username='sec_consult', password='StrongUser#2026!')
+        resp_fu = c_client.get(reverse('clinical_create_followup', args=[self.patient.mr_no, self.clinical.clinical_id]))
+        self.assertEqual(resp_fu.status_code, 200)
+        self.assertNotContains(resp_fu, '<script>alert("xss")</script>')
+
+    def test_quorum_word_boundaries_and_zip_slip_rejection(self):
+        import io
+        import zipfile
+        import tempfile
+        from mdt.backup_service import restore_backup, merge_backup_into_database
+
+        # Quorum word boundaries: 'radiotherapy' must NOT count as Radiology; 'lab'/'path' inside words must NOT match Pathology
+        cons = MDTConsensus(
+            clinical_details=self.clinical,
+            attendees='Dr. Radiotherapy Planner, Dr. Alabaster, Dr. Empath',
+        )
+        analysis = cons.get_quorum_analysis()
+        self.assertFalse(analysis['specialties']['radiology']['present'])
+        self.assertFalse(analysis['specialties']['pathology']['present'])
+        self.assertTrue(analysis['specialties']['rad_onc']['present'])
+
+        # Zip Slip protection on restore & merge
+        with tempfile.NamedTemporaryFile(suffix='.zip', delete=False) as tmp:
+            tmp_path = tmp.name
+        try:
+            with zipfile.ZipFile(tmp_path, 'w') as zf:
+                zf.writestr('db.sqlite3', b'dummy')
+                zf.writestr('media/../../evil.txt', b'pwned')
+            with self.assertRaises(ValueError):
+                restore_backup(tmp_path, user=self.admin)
+            with self.assertRaises(ValueError):
+                merge_backup_into_database(tmp_path, user=self.admin)
+        finally:
+            import os
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+
+    def test_post_required_for_state_changing_endpoints(self):
+        c_client = Client()
+        c_client.login(username='sec_admin', password='StrongAdmin#2026!')
+        diag = Diagnosis.objects.create(patient=self.patient, diagnosis_description='Ewing Sarcoma')
+        blood = BloodInvestigation.objects.create(
+            clinical_details=self.clinical,
+            test_date=date.today(),
+            specimen_type=self.blood_spec,
+            details='Hb 11.2'
+        )
+        self.assertEqual(c_client.get(reverse('diagnosis_set_primary', args=[self.patient.mr_no, diag.diagnosis_id])).status_code, 405)
+        self.assertEqual(c_client.get(reverse('diagnosis_delete', args=[self.patient.mr_no, diag.diagnosis_id])).status_code, 405)
+        self.assertEqual(c_client.get(reverse('investigation_delete', args=['blood', blood.id])).status_code, 405)
+
+
+class PeadMDTUploadAndPhotoTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_superuser(username='up_admin', password='StrongAdmin#2026!', email='up_admin@kmio.org')
+        UserProfile.objects.create(user=self.admin, role='Admin', full_name='Upload Admin')
+
+        self.frontdesk = User.objects.create_user(username='up_frontdesk', password='StrongUser#2026!')
+        UserProfile.objects.create(user=self.frontdesk, role='Front Desk', full_name='Front Desk User')
+
+        self.nurse = User.objects.create_user(username='up_nurse', password='StrongUser#2026!')
+        UserProfile.objects.create(user=self.nurse, role='Nursing', full_name='Nurse User')
+
+        self.consultant = User.objects.create_user(username='up_consult', password='StrongUser#2026!')
+        UserProfile.objects.create(user=self.consultant, role='Consultant', full_name='Dr. Upload Consultant', prefix='Dr.')
+
+        self.rt_discharge = ReportType.objects.get(name='Discharge Summary')
+        self.rt_blood = ReportType.objects.get(name='Blood Report')
+        self.rt_imaging = ReportType.objects.get(name='Imaging Report')
+
+    def _make_large_jpeg(self, filename='large_scan.jpg', size=(2800, 2200)):
+        import io
+        import random
+        from PIL import Image, ImageDraw
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        # Create realistic noisy/detailed high-resolution image (> 800 KB uncompressed JPEG)
+        img = Image.new('RGB', size, (245, 245, 245))
+        draw = ImageDraw.Draw(img)
+        rng = random.Random(42)
+        for _ in range(4000):
+            x0 = rng.randint(0, size[0] - 20)
+            y0 = rng.randint(0, size[1] - 20)
+            draw.rectangle(
+                [x0, y0, x0 + rng.randint(5, 40), y0 + rng.randint(5, 40)],
+                fill=(rng.randint(20, 220), rng.randint(20, 220), rng.randint(20, 220)),
+            )
+        buf = io.BytesIO()
+        img.save(buf, format='JPEG', quality=98)
+        raw = buf.getvalue()
+        return SimpleUploadedFile(filename, raw, content_type='image/jpeg'), len(raw)
+
+    def _make_sample_pdf(self, filename='outside_summary.pdf'):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        return SimpleUploadedFile(filename, b'%PDF-1.4\n%Sample clinical summary\n%%EOF', content_type='application/pdf')
+
+    def test_registration_report_uploads_compression_and_consultant_section_edit(self):
+        from mdt.models import PatientReport
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        large_jpg, orig_size = self._make_large_jpeg('ct_scan_raw.jpg')
+        sample_pdf = self._make_sample_pdf('discharge_note.pdf')
+
+        # 1. Front Desk registers patient with two reports (large JPG + PDF)
+        fd_client = Client()
+        fd_client.login(username='up_frontdesk', password='StrongUser#2026!')
+        resp_reg = fd_client.post(reverse('patient_create'), {
+            'mr_no': 'MR_UP_001',
+            'name': 'Upload Test Child',
+            'sex': 'M',
+            'date_of_birth': (date.today() - timedelta(days=1200)).strftime('%Y-%m-%d'),
+            'country': 'India',
+            'report_files': [large_jpg, sample_pdf],
+            'report_titles': ['Outside CT Abdomen', 'Referral Discharge Summary'],
+            'report_types': [str(self.rt_imaging.id), str(self.rt_discharge.id)],
+        })
+        self.assertEqual(resp_reg.status_code, 302)
+        patient = Patient.objects.get(mr_no='MR_UP_001')
+        reports = PatientReport.objects.filter(patient=patient, soft_deleted=False)
+        self.assertEqual(reports.count(), 2)
+
+        img_rep = reports.get(title='Outside CT Abdomen')
+        self.assertEqual(img_rep.report_type, self.rt_imaging)
+        # Image compressed cleanly below raw high-res JPEG size & <= 500 KB target
+        self.assertLess(img_rep.file_size_bytes, orig_size)
+        self.assertLessEqual(img_rep.file_size_bytes, 512 * 1024)
+
+        pdf_rep = reports.get(title='Referral Discharge Summary')
+        self.assertEqual(pdf_rep.report_type, self.rt_discharge)
+        self.assertTrue(pdf_rep.is_pdf)
+
+        # 2. Nursing can also register / upload prior reports (and rejects invalid extension)
+        nurse_client = Client()
+        nurse_client.login(username='up_nurse', password='StrongUser#2026!')
+        self.assertEqual(nurse_client.get(reverse('patient_create')).status_code, 200)
+        bad_file = SimpleUploadedFile('malware.exe', b'MZbad', content_type='application/octet-stream')
+        good_png, _ = self._make_large_jpeg('cbc_panel.png', size=(900, 700))
+        resp_nurse_add = nurse_client.post(reverse('uploaded_report_add', args=[patient.mr_no]), {
+            'report_files': [bad_file, good_png],
+            'report_titles': ['Bad Upload', 'Initial CBC Report'],
+            'report_types': [str(self.rt_blood.id), str(self.rt_blood.id)],
+        })
+        self.assertEqual(resp_nurse_add.status_code, 302)
+        self.assertFalse(PatientReport.objects.filter(patient=patient, title='Bad Upload').exists())
+        self.assertTrue(PatientReport.objects.filter(patient=patient, title='Initial CBC Report').exists())
+
+        # 3. Investigations Hub ?tab=uploaded displays grouped sections cleanly
+        clin = ClinicalDetails.objects.create(
+            patient=patient,
+            diagnosis='Neuroblastoma',
+            status='Scheduled',
+            date_mdt_planned=date.today() + timedelta(days=4),
+            entered_by='up_consult'
+        )
+        c_client = Client()
+        c_client.login(username='up_consult', password='StrongUser#2026!')
+        resp_hub = c_client.get(reverse('investigations_hub', args=[clin.clinical_id]) + '?tab=uploaded')
+        self.assertEqual(resp_hub.status_code, 200)
+        self.assertContains(resp_hub, 'Imaging Report')
+        self.assertContains(resp_hub, 'Discharge Summary')
+        self.assertContains(resp_hub, 'Blood Report')
+        self.assertContains(resp_hub, 'Outside CT Abdomen')
+        self.assertContains(resp_hub, 'Referral Discharge Summary')
+
+        # 4. Consultant edits & reclassifies uploaded report section; Front Desk is denied
+        resp_fd_edit = fd_client.post(reverse('uploaded_report_edit', args=[img_rep.id]), {
+            'title': 'FrontDeskTamper',
+            'report_type_id': str(self.rt_blood.id),
+        })
+        self.assertEqual(resp_fd_edit.status_code, 302)
+        img_rep.refresh_from_db()
+        self.assertEqual(img_rep.title, 'Outside CT Abdomen')
+
+        resp_cons_edit = c_client.post(reverse('uploaded_report_edit', args=[img_rep.id]), {
+            'title': 'Contrast CT Abdomen (Revised)',
+            'report_type_id': str(self.rt_blood.id),
+            'notes': 'Moved to Blood section test',
+        })
+        self.assertEqual(resp_cons_edit.status_code, 302)
+        img_rep.refresh_from_db()
+        self.assertEqual(img_rep.title, 'Contrast CT Abdomen (Revised)')
+        self.assertEqual(img_rep.report_type, self.rt_blood)
+        self.assertEqual(img_rep.notes, 'Moved to Blood section test')
+
+        # 5. Uploaded files & inline tag switcher are visible on clinical_create, clinical_create_followup & clinical_edit,
+        # clicking opens inline in new tab (target="_blank", Content-Disposition: inline)
+        resp_clin_new = c_client.get(reverse('clinical_create', args=[patient.mr_no]))
+        self.assertEqual(resp_clin_new.status_code, 200)
+        self.assertContains(resp_clin_new, 'Contrast CT Abdomen (Revised)')
+        self.assertContains(resp_clin_new, 'quickChangeReportTag(')
+        self.assertContains(resp_clin_new, f'href="{img_rep.file.url}" target="_blank" rel="noopener noreferrer"')
+
+        resp_clin_edit = c_client.get(reverse('clinical_edit', args=[clin.clinical_id]))
+        self.assertEqual(resp_clin_edit.status_code, 200)
+        self.assertContains(resp_clin_edit, 'Contrast CT Abdomen (Revised)')
+        self.assertContains(resp_clin_edit, 'quickChangeReportTag(')
+
+        # Inline tag-only update preserves title & notes
+        resp_tag_only = c_client.post(reverse('uploaded_report_edit', args=[img_rep.id]), {
+            'report_type_id': str(self.rt_discharge.id),
+        })
+        self.assertEqual(resp_tag_only.status_code, 302)
+        img_rep.refresh_from_db()
+        self.assertEqual(img_rep.report_type, self.rt_discharge)
+        self.assertEqual(img_rep.title, 'Contrast CT Abdomen (Revised)')
+        self.assertEqual(img_rep.notes, 'Moved to Blood section test')
+
+        # Protected media serves PDF/image inline (for new tab viewing) & allows Front Desk on patient_reports/
+        resp_pdf_fd = fd_client.get(pdf_rep.file.url)
+        self.assertEqual(resp_pdf_fd.status_code, 200)
+        self.assertTrue(resp_pdf_fd['Content-Disposition'].startswith('inline;'))
+        self.assertEqual(resp_pdf_fd['Content-Type'], 'application/pdf')
+        resp_pdf_fd.close()
+
+        # Clean up uploaded media files
+        for rep in PatientReport.objects.filter(patient=patient):
+            if rep.file:
+                rep.file.delete(save=False)
+
+    def test_clinical_examination_photos_upload_compression_and_delete(self):
+        from mdt.models import ClinicalPhoto
+
+        patient = Patient.objects.create(
+            mr_no='MR_PH_001',
+            name='Photo Kid',
+            sex='F',
+            date_of_birth=date.today() - timedelta(days=900),
+            diagnosis='Rhabdomyosarcoma',
+            entered_by='up_consult'
+        )
+        c_client = Client()
+        c_client.login(username='up_consult', password='StrongUser#2026!')
+
+        exam_photo, raw_size = self._make_large_jpeg('lesion_exam.jpg', size=(2400, 1800))
+        resp_create = c_client.post(reverse('clinical_create', args=[patient.mr_no]), {
+            'diagnosis': 'Rhabdomyosarcoma',
+            'examination_findings': 'Left orbital swelling 3cm',
+            'date_mdt_planned': (date.today() + timedelta(days=5)).strftime('%Y-%m-%d'),
+            'clinical_photos': [exam_photo],
+            'clinical_photo_captions': ['Left orbital mass at intake'],
+        })
+        self.assertEqual(resp_create.status_code, 302)
+        clin = ClinicalDetails.objects.filter(patient=patient).first()
+        self.assertIsNotNone(clin)
+
+        photos = ClinicalPhoto.objects.filter(clinical_details=clin, soft_deleted=False)
+        self.assertEqual(photos.count(), 1)
+        ph = photos.first()
+        self.assertEqual(ph.caption, 'Left orbital mass at intake')
+        self.assertLess(ph.file_size_bytes, raw_size)
+        self.assertLessEqual(ph.file_size_bytes, 360 * 1024)
+
+        # Photo renders inside clinical_form, summary report, and protected media requires login
+        resp_edit = c_client.get(reverse('clinical_edit', args=[clin.clinical_id]))
+        self.assertEqual(resp_edit.status_code, 200)
+        self.assertContains(resp_edit, 'Left orbital mass at intake')
+        self.assertContains(resp_edit, ph.image.url)
+
+        resp_summary = c_client.get(reverse('report_clinical_summary', args=[clin.clinical_id]))
+        self.assertEqual(resp_summary.status_code, 200)
+        self.assertContains(resp_summary, ph.image.url)
+
+        anon = Client()
+        self.assertEqual(anon.get(ph.image.url).status_code, 302)
+        resp_ph = c_client.get(ph.image.url)
+        self.assertEqual(resp_ph.status_code, 200)
+        resp_ph.close()
+
+        # GET delete denied (405); POST delete soft-deletes
+        self.assertEqual(c_client.get(reverse('clinical_photo_delete', args=[ph.id])).status_code, 405)
+        resp_del = c_client.post(reverse('clinical_photo_delete', args=[ph.id]))
+        self.assertEqual(resp_del.status_code, 302)
+        ph.refresh_from_db()
+        self.assertTrue(ph.soft_deleted)
+        if ph.image:
+            ph.image.delete(save=False)
+
+    def test_report_type_registered_in_lookup_manager(self):
+        admin_client = Client()
+        admin_client.login(username='up_admin', password='StrongAdmin#2026!')
+        resp = admin_client.get(reverse('lookup_manager_category', args=['report_type']))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'Discharge Summary')
+        self.assertContains(resp, 'Uploaded Report Categories')

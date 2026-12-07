@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+
+{% block title %}Create New User Account — Pead MDT System{% endblock %}
+
+{% block extra_head %}
+<style>
+  .register-card-wrapper {
+    max-width: 520px !important;
+    margin: 0 auto;
+    width: 100%;
+  }
+  .register-card-wrapper .form-control:not(.prefix-select),
+  .register-card-wrapper .form-select:not(.prefix-select) {
+    max-width: 100% !important;
+    width: 100% !important;
+  }
+  .register-card-wrapper select.prefix-select {
+    width: 80px !important;
+    min-width: 80px !important;
+    max-width: 80px !important;
+    flex: 0 0 80px !important;
+    height: 32px !important;
+    font-weight: 600;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center align-items-center py-4" style="min-height: 75vh;">
+  <div class="col-11 col-sm-9 col-md-7 col-lg-5 register-card-wrapper">
+    <div class="card card-clinical shadow-sm border-0">
+      
+      <!-- Window Header -->
+      <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center py-3 px-4">
+        <div>
+          <h5 class="mb-0 fw-bold"><i class="bi bi-person-plus-fill me-2"></i>Create New User Account</h5>
+          <small class="text-white-50">Paediatric Oncology Multidisciplinary Team</small>
+        </div>
+        <span class="badge bg-light text-primary fw-bold px-2 py-1" style="font-size: 0.75rem;">KMIO</span>
+      </div>
+
+      <div class="card-body p-4">
+        
+        <!-- Institutional Header -->
+        <div class="text-center mb-3">
+          <div class="fs-2 text-primary"><i class="bi bi-hospital"></i></div>
+          <h6 class="fw-bold text-dark mb-0" style="font-size: 1rem;">Paediatric Oncology Portal</h6>
+          <small class="text-muted">Kidwai Memorial Institute of Oncology</small>
+        </div>
+
+        <!-- Approval Policy Callout (identical to Scheduler App) -->
+        <div class="alert alert-warning border border-warning-subtle small py-2 px-3 mb-4 d-flex align-items-start" style="font-size: 0.8rem; background-color: #fffbeb;">
+          <i class="bi bi-hourglass-split fs-5 text-warning me-2 mt-1 flex-shrink-0"></i>
+          <div>
+            <strong class="d-block text-dark">Admin Approval Required:</strong>
+            Once you submit this form, your registration is queued for administrator review. You must <em>wait for Admin approval</em> before your login credentials will be activated.
+          </div>
+        </div>
+
+        <form method="POST" action="{% url 'register_account' %}">
+          {% csrf_token %}
+
+          <!-- Prefix & Full Name -->
+          <div class="mb-3">
+            <label class="form-label-compact" for="id_first_name">Prefix & Full Name <span class="text-danger">*</span></label>
+            <div class="d-flex gap-2 align-items-center" style="width: 100%;">
+              <select name="prefix" class="form-select form-select-sm prefix-select" aria-label="Prefix"
+                      style="width: 80px !important; min-width: 80px !important; max-width: 80px !important; flex: 0 0 80px !important; height: 32px !important; font-weight: 600;">
+                {% for p in prefixes %}
+                  <option value="{{ p }}" {% if selected_prefix == p %}selected{% endif %}>{{ p }}</option>
+                {% endfor %}
+              </select>
+              <input type="text" name="first_name" id="id_first_name" class="form-control form-control-sm flex-grow-1" required
+                     placeholder="e.g. Ramesh Kumar, Bindu V" value="{{ first_name|default:'' }}"
+                     style="width: 100% !important; max-width: 100% !important; height: 32px !important;">
+            </div>
+            <div class="form-text" style="font-size: 0.72rem;">Enter your official medical staff name as used in clinical records.</div>
+          </div>
+
+          <!-- Username / Login ID -->
+          <div class="mb-3">
+            <label class="form-label-compact" for="id_username">Username / Login ID <span class="text-danger">*</span></label>
+            <input type="text" name="username" id="id_username" class="form-control form-control-sm" required
+                   placeholder="Choose username (e.g. ramesh.k)" value="{{ username|default:'' }}"
+                   style="width: 100% !important; max-width: 100% !important; height: 32px !important;">
+            <div class="form-text" style="font-size: 0.72rem;">Used to log into the application. Letters, numbers, and dots only.</div>
+          </div>
+
+          <!-- Clinical Department -->
+          <div class="mb-3">
+            <label class="form-label-compact" for="id_department">Department</label>
+            <select name="department" id="id_department" class="form-select form-select-sm"
+                    style="width: 100% !important; max-width: 100% !important; height: 32px !important;">
+              <option value="">-- Select Department --</option>
+              {% for dept in departments %}
+                <option value="{{ dept.id }}" {% if selected_dept == dept.id|stringformat:"s" %}selected{% endif %}>{{ dept.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <!-- Clinical Designation (Combined Designation & Role field) -->
+          <div class="mb-3">
+            <label class="form-label-compact" for="id_designation">Designation <span class="text-danger">*</span></label>
+            <select name="designation" id="id_designation" class="form-select form-select-sm" required
+                    style="width: 100% !important; max-width: 100% !important; height: 32px !important;">
+              <option value="">-- Select Designation --</option>
+              {% for desig in designations %}
+                <option value="{{ desig.id }}" {% if selected_desig == desig.id|stringformat:"s" %}selected{% endif %}>{{ desig.name }}</option>
+              {% endfor %}
+            </select>
+            <div class="form-text" style="font-size: 0.72rem;">Select your clinical title (e.g. Professor, Consultant, Fellow, Senior Resident).</div>
+          </div>
+
+          <!-- Create Password -->
+          <div class="mb-3">
+            <label class="form-label-compact" for="id_password">Create Password <span class="text-danger">*</span></label>
+            <input type="password" name="password" id="id_password" class="form-control form-control-sm font-monospace" required
+                   placeholder="Minimum 6 characters"
+                   style="width: 100% !important; max-width: 100% !important; height: 32px !important;">
+          </div>
+
+          <!-- Confirm Password -->
+          <div class="mb-4">
+            <label class="form-label-compact" for="id_confirm_password">Retype Password <span class="text-danger">*</span></label>
+            <input type="password" name="confirm_password" id="id_confirm_password" class="form-control form-control-sm font-monospace" required
+                   placeholder="Retype password to confirm"
+                   style="width: 100% !important; max-width: 100% !important; height: 32px !important;">
+          </div>
+
+          <!-- Action Buttons -->
+          <div class="d-flex justify-content-between align-items-center pt-2 border-top">
+            <a href="{% url 'login' %}" class="btn btn-outline-secondary btn-sm px-3">
+              <i class="bi bi-arrow-left me-1"></i> Back to Login
+            </a>
+            <button type="submit" class="btn btn-primary btn-sm px-4 fw-semibold shadow-sm">
+              <i class="bi bi-check2-circle me-1"></i> Create Account (Wait for Approval)
+            </button>
+          </div>
+
+        </form>
+
+        <div class="mt-4 pt-3 border-top text-center" style="font-size: 0.78rem;">
+          <span class="text-muted">Already have an approved account?</span>
+          <a href="{% url 'login' %}" class="text-primary fw-bold ms-1 text-decoration-none">Sign In here</a>
+        </div>
+
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

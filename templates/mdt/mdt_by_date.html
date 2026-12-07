@@ -1,0 +1,305 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Search MDTs by Date — {% if is_single_day %}{{ start_date|date:"d-M-Y" }}{% else %}{{ start_date|date:"d-M-Y" }} to {{ end_date|date:"d-M-Y" }}{% endif %}{% endblock %}
+
+{% block content %}
+<!-- Page Header -->
+<div class="patient-banner shadow-sm py-2 px-3 mb-2">
+  <div class="d-flex flex-wrap justify-content-between align-items-center">
+    <div>
+      <h5 class="mb-0 text-white">
+        <i class="bi bi-calendar-range-fill me-2 text-warning"></i>MDT Meeting Schedule & Date Range Search
+      </h5>
+      <div class="text-white-50 small mt-1">
+        Review, conduct, and monitor multidisciplinary cases scheduled across any selected date range.
+      </div>
+    </div>
+    <div class="d-flex align-items-center gap-2 mt-2 mt-md-0">
+      <span class="badge bg-light text-primary fs-6 px-3 py-2 fw-bold shadow-sm">
+        {% if is_single_day %}
+          <i class="bi bi-calendar-event text-primary me-1"></i>{{ start_date|date:"l, d-M-Y" }}
+        {% else %}
+          <i class="bi bi-calendar-range text-primary me-1"></i>{{ start_date|date:"d-M-Y" }} ({{ start_date|date:"D" }}) &ndash; {{ end_date|date:"d-M-Y" }} ({{ end_date|date:"D" }})
+        {% endif %}
+      </span>
+      {% if is_admin %}
+      <a href="{% url 'mdt_schedule_settings' %}" class="btn btn-warning btn-sm fw-bold shadow-sm py-1 px-2" title="Admin: Modify default MDT meeting day, time, and lock rule">
+        <i class="bi bi-gear-fill me-1"></i> Configure Default MDT Day
+      </a>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- Date Range Search & Quick Navigation Bar -->
+<div class="card card-clinical mb-3 shadow-sm">
+  <div class="card-body p-2 px-3">
+    <form method="get" action="{% url 'mdt_by_date' %}" class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+      <!-- Date Range Inputs & Submit Button -->
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        <div class="d-flex align-items-center gap-1">
+          <label for="id_from_date" class="fw-bold small text-dark mb-0 text-nowrap">
+            <i class="bi bi-calendar-event text-primary me-1"></i> From Date:
+          </label>
+          <input type="date" name="from_date" id="id_from_date" class="form-control form-control-sm fw-bold text-primary" style="max-width: 150px;" value="{{ start_date|date:'Y-m-d' }}" required>
+        </div>
+
+        <div class="d-flex align-items-center gap-1">
+          <label for="id_to_date" class="fw-bold small text-dark mb-0 text-nowrap">
+            <i class="bi bi-calendar-check text-primary me-1"></i> To Date:
+          </label>
+          <input type="date" name="to_date" id="id_to_date" class="form-control form-control-sm fw-bold text-primary" style="max-width: 150px;" value="{{ end_date|date:'Y-m-d' }}" required>
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-sm px-3 fw-bold shadow-sm">
+          <i class="bi bi-search me-1"></i> Search Date Range
+        </button>
+
+        <span class="text-muted small ms-1" style="font-size: 0.72rem;">
+          <i class="bi bi-info-circle me-1"></i>For a single day, set From & To to the same date.
+        </span>
+      </div>
+
+      <!-- Quick Date Range Jump Shortcuts -->
+      <div class="d-flex flex-wrap align-items-center gap-1">
+        <span class="text-muted small me-1">Presets:</span>
+        <a href="?from_date={{ this_week_mon|date:'Y-m-d' }}&to_date={{ this_week_sat|date:'Y-m-d' }}" class="btn btn-outline-primary btn-sm py-0 px-2 fw-bold" title="Default current week: Monday to Saturday">
+          <i class="bi bi-calendar-week me-1"></i> This Week (Mon–Sat)
+        </a>
+        <a href="?from_date={{ next_week_mon|date:'Y-m-d' }}&to_date={{ next_week_sat|date:'Y-m-d' }}" class="btn btn-outline-secondary btn-sm py-0 px-2" title="Next week: Monday to Saturday">
+          Next Week
+        </a>
+        <a href="?from_date={{ prev_week_mon|date:'Y-m-d' }}&to_date={{ prev_week_sat|date:'Y-m-d' }}" class="btn btn-outline-secondary btn-sm py-0 px-2" title="Previous week: Monday to Saturday">
+          Prev Week
+        </a>
+        <a href="?from_date={{ next_thursday|date:'Y-m-d' }}&to_date={{ next_thursday|date:'Y-m-d' }}" class="btn btn-outline-warning btn-sm py-0 px-2 text-dark fw-semibold" title="Next single MDT day (Thursday)">
+          <i class="bi bi-stars text-warning me-1"></i> Next Thu ({{ next_thursday|date:"d-M" }})
+        </a>
+        <a href="?from_date={{ today|date:'Y-m-d' }}&to_date={{ today|date:'Y-m-d' }}" class="btn btn-outline-secondary btn-sm py-0 px-2" title="Single day: Today">
+          Today
+        </a>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Schedule KPI & Summary Strip -->
+<div class="row g-2 mb-3">
+  <div class="col-6 col-md-3">
+    <div class="card card-clinical border-primary shadow-sm h-100">
+      <div class="card-body p-2 d-flex align-items-center justify-content-between">
+        <div>
+          <div class="text-muted small fw-semibold">Cases in Range</div>
+          <div class="fs-4 fw-bold text-primary">{{ total_cases }}</div>
+          <div class="text-muted" style="font-size: 0.68rem;">
+            {% if is_single_day %}1 day{% else %}{{ start_date|date:"d-M" }} to {{ end_date|date:"d-M" }}{% endif %}
+          </div>
+        </div>
+        <div class="fs-2 text-primary opacity-50"><i class="bi bi-people-fill"></i></div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card card-clinical border-success shadow-sm h-100">
+      <div class="card-body p-2 d-flex align-items-center justify-content-between">
+        <div>
+          <div class="text-muted small fw-semibold">Approved / Finalized</div>
+          <div class="fs-4 fw-bold text-success">{{ approved_cases }}</div>
+          <div class="text-muted" style="font-size: 0.68rem;">Formal consensus signed</div>
+        </div>
+        <div class="fs-2 text-success opacity-50"><i class="bi bi-check-circle-fill"></i></div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card card-clinical border-warning shadow-sm h-100">
+      <div class="card-body p-2 d-flex align-items-center justify-content-between">
+        <div>
+          <div class="text-muted small fw-semibold">Draft / Pending</div>
+          <div class="fs-4 fw-bold text-warning">{{ pending_cases }}</div>
+          <div class="text-muted" style="font-size: 0.68rem;">Awaiting consensus meeting</div>
+        </div>
+        <div class="fs-2 text-warning opacity-50"><i class="bi bi-hourglass-split"></i></div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card card-clinical border-secondary shadow-sm h-100">
+      <div class="card-body p-2 d-flex align-items-center justify-content-between">
+        <div>
+          <div class="text-muted small fw-semibold">Standard Meeting Day</div>
+          <div class="small fw-bold text-dark mt-1">
+            Every {{ sched.get_day_of_week_display|default:"Thursday" }} at {{ sched.meeting_time|default:"17:00" }}
+          </div>
+          <div class="text-muted" style="font-size: 0.68rem;">Lock rule: {{ sched.lock_time|default:"17:00" }} hrs</div>
+        </div>
+        <div class="fs-2 text-secondary opacity-50"><i class="bi bi-clock-history"></i></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MDT Cases Table -->
+<div class="card card-clinical shadow-sm mb-3">
+  <div class="card-header bg-primary text-white py-2 px-3 d-flex justify-content-between align-items-center">
+    <strong>
+      <i class="bi bi-list-check me-1"></i> Multidisciplinary Team Case List &mdash; 
+      {% if is_single_day %}
+        {{ start_date|date:"l, d-M-Y" }}
+      {% else %}
+        {{ start_date|date:"d-M-Y" }} ({{ start_date|date:"D" }}) to {{ end_date|date:"d-M-Y" }} ({{ end_date|date:"D" }})
+      {% endif %}
+    </strong>
+    <span class="badge bg-light text-primary fw-bold" style="font-size: 0.72rem;">{{ total_cases }} Cases</span>
+  </div>
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-sm table-hover align-middle mb-0" style="font-size: 0.78rem;">
+        <thead class="table-light">
+          <tr>
+            <th style="width: 35px;" class="text-center">#</th>
+            <th style="width: 120px;">Planned Date</th>
+            <th style="width: 140px;">Patient & MR No</th>
+            <th style="width: 85px;">Age / Sex</th>
+            <th style="width: 175px;">Category & Diagnosis</th>
+            <th style="width: 75px;" class="text-center">Stage</th>
+            <th>Discussion Purpose & Key Questions</th>
+            <th style="width: 125px;" class="text-center">Clinical Status</th>
+            <th style="width: 105px;" class="text-center">MDT Status</th>
+            <th style="width: 195px;" class="text-end">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for ep in episodes %}
+          <tr>
+            <td class="text-center fw-bold text-muted">{{ forloop.counter }}</td>
+            <td class="text-nowrap">
+              {% if ep.date_mdt_planned %}
+                <div class="fw-bold text-dark" style="font-size: 0.85rem;">{{ ep.date_mdt_planned|date:"d-M-Y" }}</div>
+                <div class="text-muted small">{{ ep.date_mdt_planned|date:"l" }}</div>
+              {% else %}
+                <span class="text-muted fst-italic">Unscheduled</span>
+              {% endif %}
+            </td>
+            <td>
+              <a href="{% url 'patient_search' %}?mr={{ ep.patient.mr_no }}" class="fw-bold text-primary text-decoration-none">
+                {{ ep.patient.name }}
+              </a>
+              <div class="text-muted small">MR: <code>{{ ep.patient.mr_no }}</code></div>
+            </td>
+            <td>
+              <div class="text-dark">{{ ep.patient.format_age }}</div>
+              <div class="text-muted small">{{ ep.patient.get_sex_display }}</div>
+            </td>
+            <td>
+              {% if ep.disease_category %}
+              <span class="badge bg-light text-dark border mb-1" style="font-size: 0.68rem;">{{ ep.disease_category.name }}</span>
+              {% endif %}
+              <div class="fw-semibold text-dark">{{ ep.diagnosis|default:ep.patient.diagnosis }}</div>
+              {% if ep.secondary_diagnoses %}
+              <div class="text-muted small text-truncate" style="max-width: 200px;" title="{{ ep.secondary_diagnoses }}">
+                <i class="bi bi-tag me-1"></i>{{ ep.secondary_diagnoses }}
+              </div>
+              {% endif %}
+            </td>
+            <td class="text-center">
+              {% if ep.stage %}
+              <span class="fw-bold text-dark">{{ ep.stage }}</span>
+              {% else %}—{% endif %}
+            </td>
+            <td>
+              {% if ep.discussion_purpose %}
+              <div class="fw-semibold text-primary mb-1">{{ ep.discussion_purpose.name }}</div>
+              {% endif %}
+              {% if ep.mdt_discussion_for %}
+              <div class="text-dark small text-truncate" style="max-width: 300px;" title="{{ ep.mdt_discussion_for }}">
+                {{ ep.mdt_discussion_for }}
+              </div>
+              {% else %}
+              <div class="text-muted small fst-italic">No specific clinical questions recorded.</div>
+              {% endif %}
+            </td>
+            <td class="text-center">
+              {% if ep.consensus.status == 'Approved' or ep.status == 'Approved' or ep.is_finalized %}
+                <span class="badge bg-success text-white">
+                  <i class="bi bi-shield-lock-fill me-1"></i>Finalized
+                </span>
+              {% elif ep.date_mdt_planned %}
+                {% if ep.get_lock_status.deadline_passed %}
+                  <span class="badge bg-danger text-white">
+                    <i class="bi bi-lock-fill me-1"></i>Locked
+                  </span>
+                {% else %}
+                  <span class="badge bg-primary text-white">
+                    <i class="bi bi-clock-history me-1"></i>Scheduled
+                  </span>
+                {% endif %}
+              {% else %}
+                <span class="badge bg-secondary text-white">Draft</span>
+              {% endif %}
+            </td>
+            <td class="text-center">
+              {% if ep.consensus %}
+                {% if ep.consensus.status == 'Approved' %}
+                  <span class="badge badge-approved"><i class="bi bi-check-all me-1"></i>Approved</span>
+                {% else %}
+                  <span class="badge badge-draft"><i class="bi bi-pencil me-1"></i>In Progress</span>
+                {% endif %}
+              {% else %}
+                <span class="text-muted small fst-italic">Pending</span>
+              {% endif %}
+            </td>
+            <td class="text-end text-nowrap">
+              <a href="{% url 'clinical_edit' ep.clinical_id %}" class="btn btn-outline-secondary btn-sm py-0 px-2" title="Clinical Form & Investigations">
+                <i class="bi bi-file-earmark-medical me-1"></i> Clinical
+              </a>
+              {% if ep.consensus %}
+                <a href="{% url 'consensus_edit' ep.consensus.consensus_id %}" class="btn btn-outline-primary btn-sm py-0 px-2" title="MDT Consensus Form">
+                  <i class="bi bi-chat-square-text me-1"></i> MDT
+                </a>
+                <a href="{% url 'live_presentation' ep.consensus.consensus_id %}" class="btn btn-outline-info btn-sm py-0 px-1" title="Live Screen Mode">
+                  <i class="bi bi-tv"></i>
+                </a>
+              {% else %}
+                <a href="{% url 'clinical_edit' ep.clinical_id %}#scheduleMdtCard" class="btn btn-outline-success btn-sm py-0 px-2" title="Conduct MDT">
+                  <i class="bi bi-play-circle me-1"></i> Start MDT
+                </a>
+              {% endif %}
+              <a href="{% url 'report_clinical_summary' ep.clinical_id %}" target="_blank" class="btn btn-outline-dark btn-sm py-0 px-1" title="Print Case Summary">
+                <i class="bi bi-printer"></i>
+              </a>
+            </td>
+          </tr>
+          {% empty %}
+          <tr>
+            <td colspan="10" class="text-center py-4 text-muted">
+              <div class="fs-2 mb-2 opacity-50"><i class="bi bi-calendar-x"></i></div>
+              <h6 class="fw-bold mb-1">
+                No MDT Cases Scheduled for 
+                {% if is_single_day %}
+                  {{ start_date|date:"l, d-M-Y" }}
+                {% else %}
+                  {{ start_date|date:"d-M-Y" }} to {{ end_date|date:"d-M-Y" }}
+                {% endif %}
+              </h6>
+              <p class="small text-muted mb-2">
+                There are no patient presentations planned for review in this date range.
+              </p>
+              <div class="d-flex justify-content-center gap-2">
+                <a href="?from_date={{ next_thursday|date:'Y-m-d' }}&to_date={{ next_thursday|date:'Y-m-d' }}" class="btn btn-outline-primary btn-sm fw-bold">
+                  <i class="bi bi-arrow-right-circle me-1"></i> View Next Thursday's MDT ({{ next_thursday|date:"d-M-Y" }})
+                </a>
+                <a href="{% url 'patient_search' %}" class="btn btn-outline-secondary btn-sm">
+                  <i class="bi bi-search me-1"></i> Search Patients & Schedule
+                </a>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

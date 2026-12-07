@@ -2,7 +2,8 @@ from django.db import models
 from django.contrib.auth.models import User
 from django.utils import timezone
 import math
-from datetime import date, datetime, time
+import re
+from datetime import date, datetime, time, timedelta
 
 
 # ==========================================
@@ -104,6 +105,19 @@ class MolecularTestType(models.Model):
         return self.name
 
 
+class ReportType(models.Model):
+    """Reference lookup for uploaded patient report categories (Discharge Summary, Blood, Imaging, Pathology, etc.)."""
+    name = models.CharField(max_length=120, unique=True, verbose_name="Report Type")
+    display_order = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ['display_order', 'name']
+
+    def __str__(self):
+        return self.name
+
+
 class DiscussionPurpose(models.Model):
     purpose_id = models.AutoField(primary_key=True)
     name = models.CharField(max_length=255, unique=True, verbose_name="MDT Discussion Purpose")
@@ -164,6 +178,34 @@ class Designation(models.Model):
         return self.name
 
 
+class Institution(models.Model):
+    name = models.CharField(max_length=255, unique=True, verbose_name="Institution / Hospital Name")
+    display_order = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ['display_order', 'name']
+        verbose_name = "Institution / Hospital"
+        verbose_name_plural = "Institutions / Hospitals"
+
+    def __str__(self):
+        return self.name
+
+
+class DiseaseCategory(models.Model):
+    name = models.CharField(max_length=255, unique=True, verbose_name="Disease Category")
+    display_order = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ['display_order', 'name']
+        verbose_name = "Disease Category"
+        verbose_name_plural = "Disease Categories"
+
+    def __str__(self):
+        return self.name
+
+
 class UserProfile(models.Model):
     ROLE_CHOICES = [
         ('Admin', 'Administrator'),
@@ -182,7 +224,14 @@ class UserProfile(models.Model):
     full_name = models.CharField(max_length=150, blank=True, null=True)
     department = models.ForeignKey(Department, on_delete=models.SET_NULL, null=True, blank=True, related_name='users')
     designation = models.ForeignKey(Designation, on_delete=models.SET_NULL, null=True, blank=True, related_name='users')
+    institution = models.ForeignKey(Institution, on_delete=models.SET_NULL, null=True, blank=True, related_name='users')
     in_quick_add_panel = models.BooleanField(default=True, verbose_name="Show in MDT Quick-Add Panel")
+    is_approved = models.BooleanField(default=True, verbose_name="Account Approved by Admin")
+    approved_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name='approved_user_profiles')
+    approved_at = models.DateTimeField(null=True, blank=True)
+    failed_login_count = models.PositiveIntegerField(default=0)
+    locked_until = models.DateTimeField(null=True, blank=True)
+    last_failed_login = models.DateTimeField(null=True, blank=True)
 
     def get_display_name(self):
         name = (self.full_name or self.user.get_full_name() or self.user.username).strip()
@@ -220,7 +269,9 @@ class Patient(models.Model):
     name = models.CharField(max_length=255, verbose_name="Patient Name")
     sex = models.CharField(max_length=5, choices=SEX_CHOICES, default='M')
     date_of_birth = models.DateField(verbose_name="Date of Birth")
+    disease_category = models.ForeignKey(DiseaseCategory, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="Disease Category", related_name='patients')
     diagnosis = models.CharField(max_length=255, blank=True, null=True, verbose_name="Registered Diagnosis")
+    secondary_diagnoses = models.TextField(blank=True, null=True, verbose_name="Additional / Secondary Diagnoses")
     primary_treatment_site = models.CharField(max_length=255, blank=True, null=True, verbose_name="Primary Site")
     laterality = models.CharField(max_length=50, choices=LATERALITY_CHOICES, blank=True, null=True)
     phone = models.CharField(max_length=20, blank=True, null=True)
@@ -238,6 +289,10 @@ class Patient(models.Model):
     entered_on = models.DateTimeField(auto_now_add=True)
     last_modified_by = models.CharField(max_length=100, blank=True, null=True)
     last_modified_on = models.DateTimeField(auto_now=True)
+    soft_deleted = models.BooleanField(default=False, db_index=True)
+    deleted_by = models.CharField(max_length=100, blank=True, null=True)
+    deleted_on = models.DateTimeField(null=True, blank=True)
+    deletion_reason = models.TextField(blank=True, null=True)
 
     class Meta:
         ordering = ['-entered_on']
@@ -256,7 +311,7 @@ class Patient(models.Model):
         if not self.date_of_birth:
             return ""
         
-        ref_date = as_of_date or date.today()
+        ref_date = as_of_date or timezone.localdate()
         dob = self.date_of_birth
         
         total_days = (ref_date - dob).days
@@ -290,6 +345,232 @@ class Patient(models.Model):
         else:
             return f"{years} years"
 
+    def get_latest_height(self):
+        """
+        Returns the most recently recorded height (in cm) across non-deleted clinical presentations.
+        """
+        latest_ep = self.clinical_episodes.filter(soft_deleted=False, height__isnull=False).exclude(height=0).order_by('-clinical_id').first()
+        return latest_ep.height if latest_ep else None
+
+    def get_latest_height_record(self):
+        """Returns dict with latest height and the date it was recorded for clinical reference."""
+        latest_ep = self.clinical_episodes.filter(soft_deleted=False, height__isnull=False).exclude(height=0).order_by('-clinical_id').first()
+        if not latest_ep:
+            return None
+        return {
+            'height': latest_ep.height,
+            'recorded_on': latest_ep.entered_on,
+            'clinical_id': latest_ep.clinical_id,
+        }
+
+    def get_primary_diagnosis(self):
+        """Returns the primary recorded diagnosis for this patient or None."""
+        diag = self.diagnoses.filter(soft_deleted=False, is_current=True).first()
+        if not diag:
+            diag = self.diagnoses.filter(soft_deleted=False).first()
+        return diag
+
+    def all_diagnoses(self):
+        """Returns all non-deleted diagnoses for this patient ordered by priority."""
+        return self.diagnoses.filter(soft_deleted=False).order_by('-is_current', 'diagnosis_sequence', '-date_of_diagnosis')
+
+
+# ==========================================
+# 2B. Dedicated Oncologic Diagnosis Entity (Gynae Database Architecture)
+# ==========================================
+
+class Diagnosis(models.Model):
+    """
+    Corresponds to tblDiagnosis - Dedicated oncology diagnosis and staging,
+    replicated from the Gynae database architecture. Supports multiple diagnoses per patient.
+    """
+    diagnosis_id = models.BigAutoField(primary_key=True, db_column='DiagnosisID')
+    patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name='diagnoses', db_column='MR_No')
+    diagnosis_sequence = models.IntegerField(default=1, db_column='Diagnosis_Sequence')
+    date_of_diagnosis = models.DateField(default=timezone.localdate, db_column='Date_Of_Diagnosis')
+    
+    disease_category = models.ForeignKey(DiseaseCategory, on_delete=models.SET_NULL, null=True, blank=True, db_column='DiseaseCategoryID', related_name='diagnoses')
+    primary_site = models.CharField(max_length=255, blank=True, null=True, db_column='PrimarySite')
+    laterality = models.CharField(max_length=50, choices=Patient.LATERALITY_CHOICES, blank=True, null=True, db_column='Laterality')
+    
+    # Full Diagnosis (manually entered / auto-assembled)
+    diagnosis_description = models.CharField(max_length=255, db_column='Diagnosis_Description', verbose_name="Full Diagnosis")
+    
+    # Histological type & tumor grade
+    histology = models.CharField(max_length=255, blank=True, null=True, db_column='Histology')
+    histology_other = models.CharField(max_length=255, blank=True, null=True, db_column='Histology_Other')
+    grade = models.CharField(max_length=100, blank=True, null=True, db_column='Grade')
+    basis = models.CharField(max_length=100, blank=True, null=True, db_column='Basis')
+    
+    # Staging / Risk stratification
+    stage_text = models.CharField(max_length=100, blank=True, null=True, db_column='Stage_Text', help_text="e.g. Stage III, High Risk, Metastatic, INRG L2")
+    t_status = models.CharField(max_length=50, blank=True, null=True, db_column='T_Status')
+    n_status = models.CharField(max_length=50, blank=True, null=True, db_column='N_Status')
+    m_status = models.CharField(max_length=50, blank=True, null=True, db_column='M_Status')
+    
+    comments = models.TextField(blank=True, null=True, db_column='Comments')
+    is_current = models.BooleanField(default=True, db_column='Is_Current', verbose_name="Primary Diagnosis")
+    
+    # Audit fields
+    entered_by = models.CharField(max_length=100, blank=True, null=True, db_column='EnteredBy')
+    entered_on = models.DateTimeField(auto_now_add=True, db_column='EnteredOn')
+    last_modified_by = models.CharField(max_length=100, blank=True, null=True, db_column='LastModifiedBy')
+    last_modified_on = models.DateTimeField(auto_now=True, db_column='LastModifiedOn')
+    soft_deleted = models.BooleanField(default=False, db_column='Soft_Deleted')
+
+    class Meta:
+        db_table = 'tblDiagnosis'
+        ordering = ['-is_current', 'diagnosis_sequence', '-date_of_diagnosis']
+
+    def __str__(self):
+        cat = self.disease_category.name if self.disease_category else "Oncology"
+        stage = f" (Stage {self.stage_text})" if self.stage_text else ""
+        return f"{self.patient.name} - {self.diagnosis_description or cat}{stage}"
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        if self.is_current and not self.soft_deleted:
+            # Unset primary flag on other diagnoses for this patient
+            Diagnosis.objects.filter(patient=self.patient, soft_deleted=False).exclude(pk=self.pk).update(is_current=False)
+            if self.patient_id and self.diagnosis_description:
+                Patient.objects.filter(pk=self.patient_id).update(
+                    diagnosis=self.diagnosis_description,
+                    disease_category=self.disease_category
+                )
+
+
+# ==========================================
+# 2C. MDT Default Schedule & Thursday Rule Setting
+# ==========================================
+
+class MDTDefaultSchedule(models.Model):
+    """
+    Configurable default MDT meeting schedule managed by Admin.
+    Default day of week: Thursday (weekday 3: Monday=0, Tuesday=1, Wednesday=2, Thursday=3, Friday=4, Saturday=5, Sunday=6)
+    Default time: 17:00
+    """
+    DAY_CHOICES = [
+        (0, 'Monday'),
+        (1, 'Tuesday'),
+        (2, 'Wednesday'),
+        (3, 'Thursday'),
+        (4, 'Friday'),
+        (5, 'Saturday'),
+        (6, 'Sunday'),
+    ]
+    name = models.CharField(max_length=100, default='Standard Weekly MDT')
+    day_of_week = models.IntegerField(choices=DAY_CHOICES, default=3, verbose_name="Default MDT Meeting Day")
+    meeting_time = models.TimeField(default='17:00', verbose_name="Default Meeting Time")
+    lock_time = models.TimeField(default='17:00', verbose_name="Clinical Edit Lock Deadline")
+    notes = models.TextField(blank=True, null=True, verbose_name="Schedule Notes")
+    is_active = models.BooleanField(default=True)
+    last_modified_by = models.CharField(max_length=100, blank=True, null=True)
+    last_modified_on = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'tblMDTDefaultSchedule'
+        verbose_name = "MDT Default Schedule"
+
+    def __str__(self):
+        t_str = self.meeting_time.strftime('%H:%M') if hasattr(self.meeting_time, 'strftime') else str(self.meeting_time)
+        return f"{self.get_day_of_week_display()} at {t_str}"
+
+    @classmethod
+    def get_solo(cls):
+        obj, _ = cls.objects.get_or_create(
+            pk=1,
+            defaults={'name': 'Standard Weekly MDT', 'day_of_week': 3, 'meeting_time': '17:00', 'lock_time': '17:00'}
+        )
+        return obj
+
+    @classmethod
+    def get_default_day(cls):
+        sched = cls.objects.filter(is_active=True).first()
+        return sched.day_of_week if sched else 3  # Default to 3 (Thursday)
+
+    @classmethod
+    def get_lock_time(cls):
+        """Returns configured lock deadline as datetime.time (defaults to 17:00)."""
+        sched = cls.objects.filter(is_active=True).first()
+        raw = sched.lock_time if sched else None
+        if isinstance(raw, time):
+            return raw
+        if isinstance(raw, str):
+            for fmt in ('%H:%M:%S', '%H:%M'):
+                try:
+                    return datetime.strptime(raw.strip(), fmt).time()
+                except ValueError:
+                    continue
+        return time(17, 0, 0)
+
+
+def get_next_mdt_date(ref_date=None):
+    """
+    Computes default MDT date:
+    - Default day is next Thursday (or today if today is Thursday).
+    - If configured by Admin in MDTDefaultSchedule, uses the admin-configured day of week.
+    """
+    today = ref_date or timezone.localdate()
+    target_day = MDTDefaultSchedule.get_default_day()
+    days_ahead = (target_day - today.weekday()) % 7
+    return today + timedelta(days=days_ahead)
+
+
+# ==========================================
+# 2D. Database Backup & Archive Configuration
+# ==========================================
+
+class BackupSetting(models.Model):
+    """
+    Stores system backup configuration managed by Administrator.
+    Designated folder can be customized by Admin.
+    """
+    backup_directory = models.CharField(
+        max_length=500,
+        default='',
+        blank=True,
+        verbose_name="Designated Backup Folder"
+    )
+    include_media = models.BooleanField(
+        default=True,
+        verbose_name="Include Uploaded Attachments & Scans in Backup"
+    )
+    auto_backup_on_mdt_finalization = models.BooleanField(
+        default=True,
+        verbose_name="Automatic Backup when an MDT is Finalized"
+    )
+    last_backup_at = models.DateTimeField(null=True, blank=True)
+    last_backup_file = models.CharField(max_length=500, blank=True, null=True)
+    last_backup_size_bytes = models.BigIntegerField(default=0)
+    last_modified_by = models.CharField(max_length=100, blank=True, null=True)
+    last_modified_on = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'tblBackupSetting'
+        verbose_name = "Backup Configuration"
+
+    def __str__(self):
+        return f"Backup Directory: {self.get_active_directory()}"
+
+    def get_active_directory(self):
+        if self.backup_directory and self.backup_directory.strip():
+            return self.backup_directory.strip()
+        from django.conf import settings
+        return str(settings.BASE_DIR / 'backups')
+
+    @classmethod
+    def get_settings(cls):
+        from django.conf import settings
+        default_dir = str(settings.BASE_DIR / 'backups')
+        obj, created = cls.objects.get_or_create(
+            pk=1,
+            defaults={'backup_directory': default_dir, 'include_media': True}
+        )
+        if not obj.backup_directory:
+            obj.backup_directory = default_dir
+            obj.save(update_fields=['backup_directory'])
+        return obj
+
 
 # ==========================================
 # 3. Clinical Presentation / Episode Entity
@@ -321,7 +602,10 @@ class ClinicalDetails(models.Model):
     presenting_complaints = models.TextField(blank=True, null=True, verbose_name="Presenting Complaints")
     examination_findings = models.TextField(blank=True, null=True, verbose_name="Examination Findings")
     prev_tx_history = models.TextField(blank=True, null=True, verbose_name="Previous Treatment Details")
+    disease_category = models.ForeignKey(DiseaseCategory, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="Disease Category", related_name='clinical_episodes')
     diagnosis = models.CharField(max_length=255, blank=True, null=True, verbose_name="Episode Diagnosis")
+    diagnosis_ref = models.ForeignKey(Diagnosis, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="Linked Diagnosis", related_name='clinical_episodes')
+    secondary_diagnoses = models.TextField(blank=True, null=True, verbose_name="Additional / Secondary Diagnoses")
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='Draft')
     
     discussion_purpose = models.ForeignKey(DiscussionPurpose, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="MDT Discussion Purpose", related_name='clinical_episodes')
@@ -333,6 +617,13 @@ class ClinicalDetails(models.Model):
     entered_on = models.DateTimeField(auto_now_add=True)
     approved_by = models.CharField(max_length=100, blank=True, null=True)
     approved_on = models.DateTimeField(null=True, blank=True)
+    reschedule_reason = models.TextField(blank=True, null=True, verbose_name="Last Reschedule Reason")
+    last_rescheduled_by = models.CharField(max_length=100, blank=True, null=True)
+    last_rescheduled_on = models.DateTimeField(null=True, blank=True)
+    soft_deleted = models.BooleanField(default=False, db_index=True)
+    deleted_by = models.CharField(max_length=100, blank=True, null=True)
+    deleted_on = models.DateTimeField(null=True, blank=True)
+    deletion_reason = models.TextField(blank=True, null=True)
 
     class Meta:
         ordering = ['-clinical_id']
@@ -372,70 +663,100 @@ class ClinicalDetails(models.Model):
     @property
     def is_locked_1700(self):
         """
-        True if date_mdt_planned is scheduled and current local time has passed 17:00 on that date.
+        True if date_mdt_planned is scheduled and current local time has passed
+        the configured MDTDefaultSchedule.lock_time on that date.
         """
         if not self.date_mdt_planned or self.status == 'Draft':
             return False
+        lock_t = MDTDefaultSchedule.get_lock_time()
         tz = timezone.get_current_timezone()
         deadline = timezone.make_aware(
-            datetime.combine(self.date_mdt_planned, time(17, 0, 0)),
+            datetime.combine(self.date_mdt_planned, lock_t),
             tz
         )
         return timezone.localtime() > deadline
 
+    @property
+    def is_finalized(self):
+        """Returns True if the MDT consensus has been approved/finalized."""
+        if self.status == 'Approved':
+            return True
+        if hasattr(self, 'consensus') and self.consensus and self.consensus.status == 'Approved':
+            return True
+        return False
+
     def get_lock_status(self, user=None):
         """
         Institutional MDT Lock Status:
-        - Once scheduled, clinical details remain editable until 17:00 hrs on the day of date_mdt_planned.
-        - After 17:00 on that date, it becomes non-editable for all users except Admin / SubAdmin.
-        - The only way to make it editable is to re-schedule MDT to a new date.
+        - If MDT is finalized / approved: Clinical details are non-editable (locked).
+        - Once scheduled, clinical details remain editable until MDTDefaultSchedule.lock_time
+          on date_mdt_planned.
+        - After the deadline, it becomes non-editable for clinical roles (Consultant, SubAdmin, Resident);
+          only Admin can edit directly, or Consultant/Resident/SubAdmin may reschedule with a mandatory reason.
         """
-        is_admin = False
-        if user:
-            if getattr(user, 'is_superuser', False):
-                is_admin = True
-            profile = getattr(user, 'profile', None)
-            if profile and profile.role in ['Admin', 'SubAdmin']:
-                is_admin = True
+        from .permissions import is_admin as check_is_admin
+        user_is_admin = check_is_admin(user)
+        lock_t = MDTDefaultSchedule.get_lock_time()
+        lock_str = lock_t.strftime('%H:%M')
 
+        # 1. Finalized MDT is strictly locked and cannot show as editable
+        if self.is_finalized:
+            return {
+                'is_scheduled': True,
+                'is_locked': True,
+                'is_finalized': True,
+                'is_admin': user_is_admin,
+                'can_edit': False,
+                'deadline_passed': True,
+                'deadline': None,
+                'lock_time_str': lock_str,
+                'badge_text': 'MDT Finalized (Locked)',
+                'badge_class': 'bg-success text-white',
+            }
+
+        # 2. Draft cases
         if not self.date_mdt_planned or self.status == 'Draft':
             return {
                 'is_scheduled': False,
                 'is_locked': False,
-                'is_admin': is_admin,
+                'is_finalized': False,
+                'is_admin': user_is_admin,
                 'can_edit': True,
                 'deadline_passed': False,
                 'deadline': None,
+                'lock_time_str': lock_str,
                 'badge_text': 'Draft',
                 'badge_class': 'badge-draft',
             }
 
         tz = timezone.get_current_timezone()
         deadline = timezone.make_aware(
-            datetime.combine(self.date_mdt_planned, time(17, 0, 0)),
+            datetime.combine(self.date_mdt_planned, lock_t),
             tz
         )
         now = timezone.localtime()
         deadline_passed = now > deadline
 
         if deadline_passed:
-            can_edit = is_admin
-            is_locked = not is_admin
-            badge_text = 'Locked (17:00 passed)'
+            can_edit = user_is_admin
+            is_locked = not user_is_admin
+            badge_text = f'Locked ({lock_str} passed)'
             badge_class = 'bg-danger text-white'
         else:
             can_edit = True
             is_locked = False
-            badge_text = f'Scheduled (Editable till {self.date_mdt_planned.strftime("%d-%b")} 17:00)'
+            badge_text = f'Scheduled (Editable till {self.date_mdt_planned.strftime("%d-%b")} {lock_str})'
             badge_class = 'bg-primary text-white'
 
         return {
             'is_scheduled': True,
             'is_locked': is_locked,
-            'is_admin': is_admin,
+            'is_finalized': False,
+            'is_admin': user_is_admin,
             'can_edit': can_edit,
             'deadline_passed': deadline_passed,
             'deadline': deadline,
+            'lock_time_str': lock_str,
             'badge_text': badge_text,
             'badge_class': badge_class,
         }
@@ -462,6 +783,8 @@ class MDTConsensus(models.Model):
     followup_actions = models.TextField(blank=True, null=True, verbose_name="Follow-up Actions")
     attendees = models.TextField(blank=True, null=True, verbose_name="Participating Specialists / Attendees",
                                  help_text="Specialists present: Med Onc, Surg Onc, Rad Onc, Path, Rad")
+    attendee_users = models.ManyToManyField(User, blank=True, related_name='attended_mdts',
+                                            verbose_name="Selected Attending Clinicians")
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='Draft')
     
     entered_by = models.CharField(max_length=100, blank=True, null=True)
@@ -478,6 +801,116 @@ class MDTConsensus(models.Model):
     @property
     def is_approved(self):
         return self.status == 'Approved'
+
+    def get_quorum_analysis(self):
+        """
+        Evaluates representation of core multidisciplinary specialties from structured
+        selected attendee_users (using UserProfile.department) and strict word-boundary
+        matching on legacy attendees text.
+        """
+        dept_texts = []
+        if self.pk:
+            for u in self.attendee_users.select_related('profile__department').all():
+                prof = getattr(u, 'profile', None)
+                if prof and prof.department and prof.department.name:
+                    dept_texts.append(prof.department.name.lower())
+
+        raw_text = (self.attendees or '').lower()
+        combined_sources = " | ".join(dept_texts + ([raw_text] if raw_text else []))
+
+        def _has_specialty(patterns):
+            return any(re.search(pat, combined_sources) for pat in patterns)
+
+        specialties = {
+            'med_onc': {
+                'name': 'Medical / Paediatric Oncology',
+                'short': 'Med Onc',
+                'present': _has_specialty([
+                    r'\bmed(?:ical)?\s*onc(?:ology|ologist)?\b',
+                    r'\bpa?ed(?:iatric)?\s*onc(?:ology|ologist)?\b',
+                    r'\bha?emat(?:ology|o-oncology)\b',
+                ]),
+                'icon': 'bi-capsule'
+            },
+            'rad_onc': {
+                'name': 'Radiation Oncology',
+                'short': 'Rad Onc',
+                'present': _has_specialty([
+                    r'\brad(?:iation)?\s*onc(?:ology|ologist)?\b',
+                    r'\bradiotherapy\b',
+                ]),
+                'icon': 'bi-radioactive'
+            },
+            'surg_onc': {
+                'name': 'Surgical Oncology / Paediatric Surgery',
+                'short': 'Surg Onc',
+                'present': _has_specialty([
+                    r'\bsurg(?:ical)?\s*onc(?:ology|ologist)?\b',
+                    r'\bpa?ed(?:iatric)?\s*surg(?:ery|eon)?\b',
+                    r'\bsurgery\b',
+                    r'\bsurgeon\b',
+                ]),
+                'icon': 'bi-scissors'
+            },
+            'pathology': {
+                'name': 'Pathology / Lab Medicine',
+                'short': 'Pathology',
+                'present': _has_specialty([
+                    r'\bpatholog(?:y|ist)\b',
+                    r'\bhistopath(?:ology|ologist)?\b',
+                    r'\bcytopath(?:ology|ologist)?\b',
+                    r'\blab(?:oratory)?\s*medicine\b',
+                    r'\((?:path)\)',
+                ]),
+                'icon': 'bi-eyedropper'
+            },
+            'radiology': {
+                'name': 'Radiology / Imaging',
+                'short': 'Radiology',
+                'present': _has_specialty([
+                    r'\bradiolog(?:y|ist)\b',
+                    r'\bdiagnostic\s*imaging\b',
+                    r'\binterventional\s*radiology\b',
+                    r'\bnuclear\s*medicine\b',
+                    r'\((?:rad|radiology)\)',
+                ]),
+                'icon': 'bi-camera'
+            },
+        }
+        present_count = sum(1 for s in specialties.values() if s['present'])
+        quorum_met = present_count >= 3
+        present_names = [s['short'] for s in specialties.values() if s['present']]
+        missing_names = [s['short'] for s in specialties.values() if not s['present']]
+        return {
+            'specialties': specialties,
+            'present_count': present_count,
+            'total_count': len(specialties),
+            'quorum_met': quorum_met,
+            'present_names': present_names,
+            'missing_names': missing_names,
+            'status_label': f"Quorum Met ({present_count}/5 Specialties)" if quorum_met else f"Quorum Incomplete ({present_count}/5 Specialties)"
+        }
+
+
+class MDTConsensusVersion(models.Model):
+    """
+    Immutable revision snapshot captured whenever an Admin modifies an Approved MDTConsensus.
+    Stores full before/after payloads and changed fields for medico-legal traceability.
+    """
+    consensus = models.ForeignKey(MDTConsensus, on_delete=models.CASCADE, related_name='versions')
+    version_number = models.PositiveIntegerField(default=1)
+    edited_by = models.CharField(max_length=100)
+    edited_on = models.DateTimeField(default=timezone.now)
+    edit_reason = models.TextField(blank=True, null=True)
+    previous_data = models.JSONField(default=dict)
+    new_data = models.JSONField(default=dict)
+    changed_fields = models.JSONField(default=list)
+
+    class Meta:
+        ordering = ['-version_number', '-edited_on']
+
+    def __str__(self):
+        return f"Consensus #{self.consensus_id} v{self.version_number} by {self.edited_by}"
 
 
 # ==========================================
@@ -558,6 +991,90 @@ class MolecularInvestigation(models.Model):
 
     def __str__(self):
         return f"Molecular: {self.test_type} ({self.test_date})"
+
+
+class PatientReport(models.Model):
+    """
+    Uploaded prior patient documents (Discharge Summary, Blood, Imaging, Pathology, etc.)
+    submitted during registration or inside investigations, with AI OCR/parsing readiness metadata.
+    """
+    OCR_STATUS_CHOICES = [
+        ('pending', 'Pending AI Parsing'),
+        ('ready', 'Queued for OCR / AI'),
+        ('parsed', 'Parsed to Investigations'),
+        ('manual', 'Reviewed Manually'),
+    ]
+
+    patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name='uploaded_reports')
+    clinical_details = models.ForeignKey(
+        ClinicalDetails, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='uploaded_reports'
+    )
+    report_type = models.ForeignKey(
+        ReportType, on_delete=models.PROTECT, related_name='reports', verbose_name="Report Type"
+    )
+    title = models.CharField(max_length=200, verbose_name="Document / File Name")
+    file = models.FileField(upload_to='patient_reports/%Y/%m/', verbose_name="Uploaded Report File")
+    original_filename = models.CharField(max_length=255, blank=True, default='')
+    file_size_bytes = models.PositiveIntegerField(default=0)
+    mime_type = models.CharField(max_length=80, blank=True, default='')
+    notes = models.TextField(blank=True, default='', verbose_name="Report Notes / Summary")
+    ocr_status = models.CharField(max_length=20, choices=OCR_STATUS_CHOICES, default='pending')
+    extracted_text = models.TextField(blank=True, default='')
+    parsed_payload = models.JSONField(default=dict, blank=True)
+    soft_deleted = models.BooleanField(default=False, db_index=True)
+    uploaded_by = models.CharField(max_length=100, blank=True, default='')
+    uploaded_on = models.DateTimeField(auto_now_add=True)
+    last_edited_by = models.CharField(max_length=100, blank=True, default='')
+    last_edited_on = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['report_type__display_order', 'report_type__name', '-uploaded_on']
+
+    def __str__(self):
+        return f"{self.title} ({self.report_type.name})"
+
+    @property
+    def is_image(self):
+        return bool(self.file and self.file.name.lower().endswith(('.jpg', '.jpeg', '.png', '.webp')))
+
+    @property
+    def is_pdf(self):
+        return bool(self.file and self.file.name.lower().endswith('.pdf'))
+
+    @property
+    def file_size_display(self):
+        if not self.file_size_bytes:
+            return "—"
+        if self.file_size_bytes >= 1024 * 1024:
+            return f"{self.file_size_bytes / (1024 * 1024):.2f} MB"
+        return f"{max(1, round(self.file_size_bytes / 1024))} KB"
+
+
+class ClinicalPhoto(models.Model):
+    """Clinical examination photographs attached to a presentation's examination findings."""
+    clinical_details = models.ForeignKey(ClinicalDetails, on_delete=models.CASCADE, related_name='clinical_photos')
+    image = models.ImageField(upload_to='clinical_photos/%Y/%m/', verbose_name="Clinical Examination Photograph")
+    caption = models.CharField(max_length=200, blank=True, default='', verbose_name="Caption / Anatomical Label")
+    original_filename = models.CharField(max_length=255, blank=True, default='')
+    file_size_bytes = models.PositiveIntegerField(default=0)
+    soft_deleted = models.BooleanField(default=False, db_index=True)
+    uploaded_by = models.CharField(max_length=100, blank=True, default='')
+    uploaded_on = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-uploaded_on', 'id']
+
+    def __str__(self):
+        return self.caption or self.original_filename or f"Clinical Photo #{self.id}"
+
+    @property
+    def file_size_display(self):
+        if not self.file_size_bytes:
+            return "—"
+        if self.file_size_bytes >= 1024 * 1024:
+            return f"{self.file_size_bytes / (1024 * 1024):.2f} MB"
+        return f"{max(1, round(self.file_size_bytes / 1024))} KB"
 
 
 # ==========================================

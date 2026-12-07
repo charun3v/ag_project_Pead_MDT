@@ -36,6 +36,7 @@ backups/
 .env
 .env.*
 !.env.example
+.secret_key
 *.pem
 *.key
 secrets.json
@@ -50,3 +51,6 @@ logs/
 # Operating system
 .DS_Store
 Thumbs.db
+
+# Generated staticfiles output (WhiteNoise)
+staticfiles/

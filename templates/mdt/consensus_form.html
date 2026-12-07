@@ -3,28 +3,43 @@
 {% block title %}MDT Discussion — {{ consensus.mdt_id|default:clinical.patient.name }}{% endblock %}
 
 {% block content %}
-<!-- Patient Banner -->
-<div class="patient-banner shadow-sm py-2 px-3 mb-2">
-  <div class="d-flex flex-wrap justify-content-between align-items-center">
-    <div>
-      <span class="fs-6 fw-bold text-white me-2"><i class="bi bi-person-fill"></i> {{ patient.name }}</span>
-      <span class="badge bg-white text-primary me-2">MR: {{ patient.mr_no }}</span>
-      <span class="badge bg-light text-dark me-2">{{ patient.get_sex_display }}</span>
-      <span class="banner-detail"><i class="bi bi-hourglass-split me-1"></i>Age at MDT: <strong>{{ patient.format_age }}</strong></span>
-      <span class="banner-detail"><i class="bi bi-bandaid me-1"></i>Diagnosis: <strong>{{ clinical.diagnosis|default:patient.diagnosis|default:"—" }}</strong></span>
+<!-- Persistent Sticky Patient Demographics & Action Header (NIST.GCR.15-996 #24 & GIGW 3.0) -->
+<div class="patient-banner sticky-patient-header py-2 px-3 mb-2" id="stickyPatientHeader" style="position: -webkit-sticky; position: sticky; top: 0; z-index: 1025;">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div class="d-flex align-items-center flex-wrap gap-2">
+      <span style="font-size: 1.15rem; font-weight: 800; color: #ffffff;"><i class="bi bi-person-fill me-1"></i>{{ patient.name }}</span>
+      <span class="text-white-50">|</span>
+      <span style="font-size: 1.15rem; font-weight: 800; color: #ffffff;">MR No: {{ patient.mr_no }}</span>
+      <span class="banner-detail ms-2 text-white"><i class="bi bi-gender-ambiguous me-1"></i>{{ patient.get_sex_display }}</span>
+      <span class="banner-detail text-white"><i class="bi bi-hourglass-split me-1"></i>Age: <strong>{{ patient.format_age }}</strong></span>
+      <span class="banner-detail text-white"><i class="bi bi-bandaid me-1"></i>Diag: <strong>{{ clinical.diagnosis|default:patient.diagnosis|default:"—" }}</strong></span>
       {% if clinical.stage %}
-      <span class="banner-detail"><i class="bi bi-flag me-1"></i>Stage: <strong>{{ clinical.stage }}</strong></span>
+      <span class="banner-detail text-white"><i class="bi bi-flag me-1"></i>Stage: <strong>{{ clinical.stage }}</strong></span>
       {% endif %}
     </div>
-    <div class="mt-1 mt-md-0 d-flex align-items-center gap-2">
-      <span class="badge {% if is_approved %}bg-success text-white{% else %}bg-warning text-dark{% endif %} p-1 px-2" style="font-size: 0.76rem;">
-        MDT Status: {{ consensus.status|default:"Draft" }}
+    <div class="d-flex align-items-center gap-2">
+      <span class="text-white me-1" style="font-size: 0.88rem;">
+        <i class="bi bi-shield-check {% if is_approved %}text-success{% else %}text-warning{% endif %} me-1"></i>MDT Status: <strong>{{ consensus.status|default:"Draft" }}</strong>
       </span>
-      <span class="badge bg-light text-primary border p-1 px-2 fw-bold" style="font-size: 0.76rem;">
-        MDT ID: {{ consensus.mdt_id }}
+      {% if consensus.mdt_id %}
+      <span class="banner-detail text-white" style="font-size: 0.88rem;">
+        MDT ID: <strong>{{ consensus.mdt_id }}</strong>
       </span>
-      <a href="{% url 'live_presentation' consensus.consensus_id %}" class="btn btn-sm btn-info text-white py-0 px-2 fw-semibold" title="Launch Presentation Screen">
-        <i class="bi bi-tv me-1"></i> Live Screen
+      {% endif %}
+      <a href="{% url 'live_presentation' consensus.consensus_id %}" class="btn btn-sm btn-info text-white py-0 px-2 fw-semibold shadow-sm" title="Launch Presentation Screen (Shortcut: Alt+L)">
+        <i class="bi bi-tv me-1"></i> Live Screen <span class="kbd-shortcut">Alt+L</span>
+      </a>
+      {% if can_draft or edit_mode %}
+      <button type="button" class="btn btn-light btn-sm py-0 px-2 fw-bold text-primary shadow-sm" onclick="triggerConsensusSave()" title="Save MDT Consensus (Shortcut: Ctrl+S)">
+        <i class="bi bi-save me-1"></i> Quick Save <span class="kbd-shortcut">Ctrl+S</span>
+      </button>
+      {% elif is_approved %}
+      <a href="{% url 'report_mdt_full' consensus.consensus_id %}" target="_blank" class="btn btn-light btn-sm py-0 px-2 fw-semibold text-success shadow-sm" title="View & Print Signed MDT Report (Shortcut: Alt+P)">
+        <i class="bi bi-printer me-1"></i> Print Report <span class="kbd-shortcut">Alt+P</span>
+      </a>
+      {% endif %}
+      <a href="{% url 'patient_search' %}?q={{ patient.mr_no }}" class="btn btn-outline-light btn-sm py-0 px-2 btn-back-patient" title="Back to Patient (Shortcut: Alt+B)">
+        <i class="bi bi-arrow-left me-1"></i> Patient <span class="kbd-shortcut">Alt+B</span>
       </a>
     </div>
   </div>
@@ -47,15 +62,28 @@
         </div>
         <div class="card-body p-2 small">
           <div class="row g-2 mb-2 pb-2 border-bottom">
-            <div class="col-4">
+            <div class="col-12 col-md-6">
+              <span class="text-muted d-block" style="font-size: 0.72rem;">Disease Category & Diagnosis:</span>
+              {% if clinical.disease_category %}
+                <span class="text-dark fw-bold me-1" style="font-size: 0.8rem;">{{ clinical.disease_category.name }}</span>
+              {% endif %}
+              <strong class="text-dark">{{ clinical.diagnosis|default:patient.diagnosis }}</strong>
+              {% if clinical.stage %}<span class="text-muted ms-1 fw-bold" style="font-size: 0.8rem;">Stage {{ clinical.stage }}</span>{% endif %}
+              {% if clinical.secondary_diagnoses %}
+                <div class="text-muted small mt-1" style="font-size: 0.72rem;">
+                  <strong>Secondary:</strong> {{ clinical.secondary_diagnoses }}
+                </div>
+              {% endif %}
+            </div>
+            <div class="col-4 col-md-2">
               <span class="text-muted d-block" style="font-size: 0.72rem;">Height / Weight:</span>
               <strong>{{ clinical.height|default:"—" }} cm / {{ clinical.weight|default:"—" }} kg</strong>
             </div>
-            <div class="col-4">
-              <span class="text-muted d-block" style="font-size: 0.72rem;">BSA (Mosteller):</span>
+            <div class="col-4 col-md-2">
+              <span class="text-muted d-block" style="font-size: 0.72rem;">BSA:</span>
               <strong class="text-primary">{{ clinical.bsa|default:"—" }} m²</strong>
             </div>
-            <div class="col-4">
+            <div class="col-4 col-md-2">
               <span class="text-muted d-block" style="font-size: 0.72rem;">BMI:</span>
               <strong class="text-secondary">{{ clinical.bmi|default:"—" }} kg/m²</strong>
             </div>
@@ -64,7 +92,7 @@
           <div class="mb-2">
             <span class="text-muted d-block fw-semibold" style="font-size: 0.72rem;">MDT Discussion Purpose & Questions:</span>
             <div class="p-1 rounded bg-light border">
-              <span class="badge bg-secondary mb-1">{{ clinical.discussion_purpose_display }}</span>
+              <div class="fw-bold text-primary mb-1" style="font-size: 0.82rem;">{{ clinical.discussion_purpose_display }}</div>
               <div>{{ clinical.mdt_discussion_for|default:"General multidisciplinary consensus and management planning." }}</div>
             </div>
           </div>
@@ -86,6 +114,37 @@
             <div class="text-secondary">{{ clinical.prev_tx_history }}</div>
           </div>
           {% endif %}
+
+          {% if clinical_photos %}
+          <div class="mt-2 pt-2 border-top">
+            <span class="text-muted d-block fw-semibold mb-1" style="font-size: 0.72rem;">
+              <i class="bi bi-camera-fill text-primary me-1"></i> Clinical Examination Photos ({{ clinical_photos|length }}):
+            </span>
+            <div class="d-flex flex-wrap gap-2">
+              {% for photo in clinical_photos %}
+              <a href="{{ photo.image.url }}" target="_blank" class="border rounded p-1 bg-light text-decoration-none text-center" style="width: 90px;" title="{{ photo.caption|default:'Clinical Examination Photo' }}">
+                <img src="{{ photo.image.url }}" alt="{{ photo.caption|default:'Clinical photo' }}" style="height: 55px; width: 100%; object-fit: cover; border-radius: 3px;">
+                <div class="text-truncate small text-dark mt-1" style="font-size: 0.66rem;">{{ photo.caption|default:"Photo" }}</div>
+              </a>
+              {% endfor %}
+            </div>
+          </div>
+          {% endif %}
+
+          {% if uploaded_reports %}
+          <div class="mt-2 pt-2 border-top">
+            <span class="text-muted d-block fw-semibold mb-1" style="font-size: 0.72rem;">
+              <i class="bi bi-file-earmark-medical text-info me-1"></i> Uploaded Prior Reports ({{ uploaded_reports|length }}):
+            </span>
+            <div class="d-flex flex-wrap gap-1">
+              {% for rep in uploaded_reports %}
+              <a href="{{ rep.file.url }}" target="_blank" class="badge bg-info-subtle text-dark border text-decoration-none py-1 px-2" title="{{ rep.report_type.name }} ({{ rep.file_size_display }})">
+                <i class="bi bi-paperclip me-1"></i>{{ rep.report_type.name }}: {{ rep.title|truncatechars:26 }}
+              </a>
+              {% endfor %}
+            </div>
+          </div>
+          {% endif %}
         </div>
       </div>
 
@@ -93,7 +152,7 @@
       <div class="card card-clinical">
         <div class="card-header bg-light py-1 d-flex justify-content-between align-items-center">
           <strong><i class="bi bi-diagram-3 text-primary me-1"></i> All Diagnostic Investigations</strong>
-          <span class="badge bg-secondary rounded-pill">{{ investigations|length }} tests</span>
+          <span class="text-muted small">({{ investigations|length }} tests)</span>
         </div>
         <div class="card-body p-0">
           <div class="table-responsive" style="max-height: 290px;">
@@ -111,18 +170,18 @@
                 <tr>
                   <td class="text-nowrap fw-semibold">{{ inv.date|date:"d-M-y"|default:"—" }}</td>
                   <td>
-                    <span class="badge {% if inv.kind == 'blood' %}bg-danger text-white{% elif inv.kind == 'imaging' %}bg-primary text-white{% elif inv.kind == 'pathology' %}bg-success text-white{% else %}bg-info text-white{% endif %} me-1" style="font-size: 0.68rem;">
+                    <span class="text-muted fw-semibold small me-1">
                       {{ inv.kind|capfirst }}
                     </span>
-                    <strong>{{ inv.type }}</strong>
+                    <strong class="text-dark">{{ inv.type }}</strong>
                   </td>
                   <td>
-                    <small class="text-muted">{{ inv.details|truncatechars:100 }}</small>
+                    <small class="text-dark">{{ inv.details|truncatechars:100 }}</small>
                     {% if inv.attachment %}
-                    <a href="{{ inv.attachment.url }}" target="_blank" class="badge bg-light text-primary border text-decoration-none ms-1"><i class="bi bi-paperclip"></i> View</a>
+                    <a href="{{ inv.attachment.url }}" target="_blank" class="badge bg-light text-dark border text-decoration-none ms-1"><i class="bi bi-paperclip"></i> View</a>
                     {% endif %}
                   </td>
-                  <td><small class="fw-semibold">{{ inv.impression }}</small></td>
+                  <td><small class="fw-semibold text-dark">{{ inv.impression }}</small></td>
                 </tr>
                 {% empty %}
                 <tr><td colspan="4" class="text-center text-muted py-3">No investigations recorded for this case.</td></tr>
@@ -137,22 +196,80 @@
 
     <!-- Right Column: MDT Meeting Discussion & Consensus Documentation -->
     <div class="col-12 col-xl-6">
-      <div class="card card-clinical h-100">
-        <div class="card-header bg-primary text-white py-1 d-flex justify-content-between align-items-center">
-          <strong><i class="bi bi-chat-square-text-fill me-1"></i> Multidisciplinary Team Deliberations & Consensus</strong>
-          <span class="badge bg-light text-dark">Meeting Mode</span>
+      <div class="card card-clinical h-100 {% if is_approved and not edit_mode %}border-success{% elif is_approved and edit_mode %}border-warning{% endif %}">
+        <div class="card-header {% if is_approved and not edit_mode %}bg-success text-white{% elif is_approved and edit_mode %}bg-warning text-dark{% else %}bg-primary text-white{% endif %} py-1 d-flex justify-content-between align-items-center"
+             style="{% if is_approved and not edit_mode %}background-color: #0f5132 !important; color: #ffffff !important;{% elif is_approved and edit_mode %}background-color: #ffc107 !important; color: #000000 !important;{% else %}background-color: #0d3b66 !important; color: #ffffff !important;{% endif %}">
+          <strong style="color: {% if is_approved and edit_mode %}#000000{% else %}#ffffff{% endif %} !important; font-size: 0.88rem;">
+            <i class="bi bi-chat-square-text-fill me-1"></i> Multidisciplinary Team Deliberations & Consensus
+          </strong>
+          {% if is_approved and not edit_mode %}
+            <span class="fw-bold text-white px-2 py-0 border rounded" style="background-color: rgba(255,255,255,0.2); font-size: 0.75rem;">
+              <i class="bi bi-lock-fill me-1"></i>Approved & Finalized (Locked)
+            </span>
+          {% elif is_approved and edit_mode %}
+            <span class="fw-bold text-dark px-2 py-0 border rounded" style="background-color: rgba(0,0,0,0.1); font-size: 0.75rem;">
+              Admin Override Mode
+            </span>
+          {% else %}
+            <span class="fw-semibold text-white px-2 py-0" style="font-size: 0.75rem;">Meeting Mode</span>
+          {% endif %}
         </div>
         <div class="card-body p-3">
           
+          <!-- Approved & Finalized Lock Status Alert -->
+          {% if is_approved and not edit_mode %}
+          <div class="alert alert-success py-2 px-3 small d-flex justify-content-between align-items-center mb-2">
+            <div>
+              <i class="bi bi-shield-lock-fill text-success me-1"></i>
+              <strong>MDT Finalized & Approved:</strong> Deliberations and recommendations are locked.
+            </div>
+            {% if user_is_admin %}
+            <a href="?edit=1" class="btn btn-warning btn-sm py-0 px-2 fw-bold shadow-sm" title="Enable administrator editing mode">
+              <i class="bi bi-pencil-square me-1"></i> Edit (Admin)
+            </a>
+            {% endif %}
+          </div>
+          {% elif is_approved and edit_mode %}
+          <div class="alert alert-warning py-2 px-3 small mb-2">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <div>
+                <i class="bi bi-exclamation-triangle-fill text-warning me-1"></i>
+                <strong>Admin Override Active:</strong> Changes create a versioned snapshot. Normal post-approval updates should use a Follow-up MDT.
+              </div>
+              <a href="{% url 'consensus_edit' consensus.consensus_id %}" class="btn btn-outline-secondary btn-sm py-0 px-2">Cancel</a>
+            </div>
+            <input type="text" name="admin_edit_reason" class="form-control form-control-sm mt-1" placeholder="Reason for post-approval Administrator revision (logged in version history)...">
+          </div>
+          <input type="hidden" name="admin_override" value="1">
+          {% endif %}
+          <input type="hidden" name="attendee_user_ids_csv" id="attendee_user_ids_csv" value="{{ selected_attendee_ids|join:',' }}">
+
           <div class="row g-2 mb-2">
-            <div class="col-6 col-md-4">
+            <div class="col-12 col-md-3">
               <label class="form-label-compact" for="{{ form.date_mdt_conducted.id_for_label }}">Date Conducted *</label>
               {{ form.date_mdt_conducted }}
             </div>
-            <div class="col-6 col-md-8">
-              <label class="form-label-compact">Confirmed / Revised Diagnosis (Cascades to Patient)</label>
-              <input type="text" name="updated_diagnosis" value="{{ clinical.diagnosis|default:patient.diagnosis }}" class="form-control form-control-sm" placeholder="Review or refine diagnosis during MDT" {% if is_approved %}disabled{% endif %}>
+            <div class="col-12 col-md-4">
+              <label class="form-label-compact">Confirmed Disease Category</label>
+              <select name="updated_disease_category" tabindex="2" class="form-select form-select-sm" {% if is_approved and not edit_mode %}disabled{% endif %}>
+                <option value="">-- Select Category --</option>
+                {% for cat in disease_categories %}
+                  <option value="{{ cat.id }}" {% if clinical.disease_category_id == cat.id or not clinical.disease_category and patient.disease_category_id == cat.id %}selected{% endif %}>
+                    {{ cat.name }}
+                  </option>
+                {% endfor %}
+              </select>
             </div>
+            <div class="col-12 col-md-5">
+              <label class="form-label-compact">Confirmed / Revised Diagnosis *</label>
+              <input type="text" name="updated_diagnosis" tabindex="3" value="{{ clinical.diagnosis|default:patient.diagnosis }}" class="form-control form-control-sm" placeholder="Review or refine diagnosis during MDT" {% if is_approved and not edit_mode %}readonly disabled{% endif %}>
+            </div>
+          </div>
+
+          <!-- Secondary / Additional Diagnoses -->
+          <div class="mb-2">
+            <label class="form-label-compact">Additional / Secondary Diagnoses (Cascades to Patient)</label>
+            <input type="text" name="updated_secondary_diagnoses" tabindex="4" value="{{ clinical.secondary_diagnoses|default:patient.secondary_diagnoses|default:'' }}" class="form-control form-control-sm" placeholder="Additional oncologic or secondary diagnoses (e.g. metastases, concurrent condition)..." {% if is_approved and not edit_mode %}readonly disabled{% endif %}>
           </div>
 
           <div class="mb-2">
@@ -160,7 +277,7 @@
               <label class="form-label-compact mb-0" for="{{ form.attendees.id_for_label }}">
                 <i class="bi bi-people me-1 text-primary"></i> Participating Specialists / MDT Panel
               </label>
-              {% if not is_approved %}
+              {% if not is_approved or edit_mode %}
               <div class="d-flex align-items-center gap-1">
                 <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 fw-semibold" style="font-size: 0.72rem;" data-bs-toggle="modal" data-bs-target="#modalSelectUsers">
                   <i class="bi bi-person-plus-fill me-1"></i> + Select Users
@@ -168,7 +285,7 @@
                 <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 fw-semibold" style="font-size: 0.72rem;" data-bs-toggle="modal" data-bs-target="#modalCustomAttendee">
                   <i class="bi bi-pencil-square me-1"></i> + Custom Name
                 </button>
-                {% if user.is_superuser or user.profile.role == 'Admin' or user.profile.role == 'SubAdmin' %}
+                {% if user_is_admin %}
                 <a href="{% url 'user_list' %}?quick_add=1" target="_blank" class="btn btn-link btn-sm py-0 px-1 text-decoration-none text-muted" style="font-size: 0.72rem;" title="Configure Quick-Add Panel in User Management">
                   <i class="bi bi-gear-fill me-1"></i> Configure Panel
                 </a>
@@ -179,19 +296,19 @@
 
             {{ form.attendees }}
 
-            {% if not is_approved %}
+            {% if not is_approved or edit_mode %}
             <div class="d-flex flex-wrap align-items-center gap-1 mt-1" id="quickAddContainer">
               <span class="fw-semibold text-muted" style="font-size: 0.72rem;">Quick-add panel:</span>
               {% for doc in quick_add_users %}
                 <button type="button" class="btn btn-light border btn-sm py-0 px-2 text-dark shadow-sm" style="font-size: 0.72rem;" 
-                        onclick="addAttendee('{{ doc.get_display_name|escapejs }}')" 
+                        onclick="addAttendee('{{ doc.get_display_name|escapejs }}', {{ doc.user_id }})" 
                         title="{{ doc.get_display_name }}{% if doc.department %} ({{ doc.department.name }}){% endif %}{% if doc.designation %} • {{ doc.designation.name }}{% endif %}">
                   + {{ doc.get_display_name }}
                 </button>
               {% empty %}
                 {% for doc in doctors|slice:":12" %}
                 <button type="button" class="btn btn-light border btn-sm py-0 px-2 text-dark shadow-sm" style="font-size: 0.72rem;" 
-                        onclick="addAttendee('{{ doc.get_display_name|escapejs }}')">
+                        onclick="addAttendee('{{ doc.get_display_name|escapejs }}', {{ doc.user_id }})">
                   + {{ doc.get_display_name }}
                 </button>
                 {% endfor %}
@@ -205,6 +322,36 @@
               {% endfor %}
             </div>
             {% endif %}
+
+            <!-- Multidisciplinary Quorum Tracker (GIGW 3.0 & NIST 7804 Section 1H) -->
+            <div class="card p-2 mb-2 bg-light border" id="mdtQuorumTrackerCard" style="border-radius: 6px;">
+              <div class="d-flex justify-content-between align-items-center mb-1">
+                <span class="fw-bold text-dark small" style="font-size: 0.76rem;">
+                  <i class="bi bi-shield-check text-primary me-1"></i> Multidisciplinary Quorum Tracker (Core 5 Disciplines)
+                </span>
+                <span id="quorumStatusBadge" class="badge bg-secondary" style="font-size: 0.72rem;">Evaluating...</span>
+              </div>
+              <div class="d-flex flex-wrap gap-1 align-items-center" id="quorumBadgesContainer">
+                <span class="badge border py-1 px-2 quorum-pill bg-white text-muted border-secondary-subtle" id="q_med_onc" data-spec="med_onc" title="Medical / Paediatric Oncology">
+                  <i class="bi bi-capsule me-1"></i> Med Onc <span class="q-icon ms-1"><i class="bi bi-dash-circle text-muted"></i></span>
+                </span>
+                <span class="badge border py-1 px-2 quorum-pill bg-white text-muted border-secondary-subtle" id="q_rad_onc" data-spec="rad_onc" title="Radiation Oncology">
+                  <i class="bi bi-radioactive me-1"></i> Rad Onc <span class="q-icon ms-1"><i class="bi bi-dash-circle text-muted"></i></span>
+                </span>
+                <span class="badge border py-1 px-2 quorum-pill bg-white text-muted border-secondary-subtle" id="q_surg_onc" data-spec="surg_onc" title="Surgical Oncology / Paediatric Surgery">
+                  <i class="bi bi-scissors me-1"></i> Surg Onc <span class="q-icon ms-1"><i class="bi bi-dash-circle text-muted"></i></span>
+                </span>
+                <span class="badge border py-1 px-2 quorum-pill bg-white text-muted border-secondary-subtle" id="q_pathology" data-spec="pathology" title="Pathology / Histopathology">
+                  <i class="bi bi-eyedropper me-1"></i> Pathology <span class="q-icon ms-1"><i class="bi bi-dash-circle text-muted"></i></span>
+                </span>
+                <span class="badge border py-1 px-2 quorum-pill bg-white text-muted border-secondary-subtle" id="q_radiology" data-spec="radiology" title="Radiology / Diagnostic Imaging">
+                  <i class="bi bi-camera me-1"></i> Radiology <span class="q-icon ms-1"><i class="bi bi-dash-circle text-muted"></i></span>
+                </span>
+              </div>
+              <div class="small text-muted mt-1" id="quorumSummaryText" style="font-size: 0.72rem;">
+                Quorum requirement: ≥ 3 core oncology disciplines represented.
+              </div>
+            </div>
           </div>
 
           <div class="mb-2">
@@ -237,25 +384,45 @@
         <a href="{% url 'report_mdt_full' consensus.consensus_id %}" target="_blank" class="btn btn-outline-dark btn-sm">
           <i class="bi bi-printer me-1"></i> Print Formal MDT Report
         </a>
-        {% if user.is_superuser or user.profile.role == 'Admin' or user.profile.role == 'SubAdmin' %}
+        {% if user_is_admin %}
         <a href="{% url 'clinical_delete' clinical.clinical_id %}" class="btn btn-outline-danger btn-sm">
-          <i class="bi bi-trash3 me-1"></i> Delete Episode
+          <i class="bi bi-trash3 me-1"></i> Archive / Delete Episode
         </a>
         {% endif %}
       </div>
 
       <div class="d-flex gap-2 mt-2 mt-md-0">
         {% if not is_approved %}
-          <button type="submit" name="action" value="save_draft" class="btn btn-outline-primary btn-sm px-3 fw-semibold">
-            <i class="bi bi-save me-1"></i> Save Draft
+          {% if can_draft %}
+          <button type="submit" name="action" value="save_draft" tabindex="9" class="btn btn-outline-primary btn-sm px-3 fw-semibold">
+            <i class="bi bi-save me-1"></i> Save Draft <span class="badge bg-light text-primary border ms-1" style="font-size: 0.65rem;">Ctrl+S</span>
           </button>
-          <button type="button" class="btn btn-success btn-sm px-3 fw-semibold" data-bs-toggle="modal" data-bs-target="#modalApproveMDT">
+          {% endif %}
+          {% if can_approve %}
+          <button type="button" class="btn btn-success btn-sm px-3 fw-semibold" tabindex="10" data-bs-toggle="modal" data-bs-target="#modalApproveMDT">
             <i class="bi bi-check2-circle me-1"></i> Finalize & Approve MDT
           </button>
+          {% endif %}
+        {% elif edit_mode %}
+          <button type="submit" name="action" value="admin_override_save" tabindex="9" class="btn btn-warning btn-sm px-3 fw-bold shadow-sm">
+            <i class="bi bi-save me-1"></i> Save Changes (Admin Override) <span class="badge bg-dark text-warning border ms-1" style="font-size: 0.65rem;">Ctrl+S</span>
+          </button>
+          <a href="{% url 'consensus_edit' consensus.consensus_id %}" class="btn btn-outline-secondary btn-sm px-2">Cancel</a>
+          <a href="{% url 'report_mdt_full' consensus.consensus_id %}" target="_blank" class="btn btn-success btn-sm px-3 fw-semibold">
+            <i class="bi bi-printer me-1"></i> View & Print Signed Report
+          </a>
         {% else %}
           <span class="badge badge-approved p-2 d-flex align-items-center">
             <i class="bi bi-lock-fill me-1"></i> MDT Finalized & Approved by {{ consensus.approved_by }} on {{ consensus.approved_on|date:"d-M-Y H:i" }}
           </span>
+          <a href="{% url 'clinical_create_followup' patient.mr_no clinical.clinical_id %}" class="btn btn-primary btn-sm px-3 fw-semibold shadow-sm" title="Create a follow-up MDT for subsequent changes">
+            <i class="bi bi-arrow-repeat me-1"></i> Follow-up MDT
+          </a>
+          {% if user_is_admin %}
+          <a href="?edit=1" class="btn btn-warning btn-sm px-3 fw-bold shadow-sm">
+            <i class="bi bi-pencil-square me-1"></i> Edit (Admin)
+          </a>
+          {% endif %}
           <a href="{% url 'report_mdt_full' consensus.consensus_id %}" target="_blank" class="btn btn-success btn-sm px-3 fw-semibold">
             <i class="bi bi-printer me-1"></i> View & Print Signed Report
           </a>
@@ -263,6 +430,34 @@
       </div>
     </div>
   </div>
+
+  {% if versions %}
+  <div class="card card-clinical mt-2">
+    <div class="card-header bg-light py-1 px-3 d-flex justify-content-between align-items-center">
+      <strong class="small text-secondary"><i class="bi bi-clock-history me-1"></i> Post-Approval Revision History ({{ versions|length }})</strong>
+    </div>
+    <div class="card-body p-2">
+      <div class="table-responsive">
+        <table class="table table-sm table-bordered mb-0" style="font-size: 0.76rem;">
+          <thead class="table-light">
+            <tr><th>Rev #</th><th>Edited By</th><th>Timestamp</th><th>Fields Changed</th><th>Reason</th></tr>
+          </thead>
+          <tbody>
+            {% for v in versions %}
+            <tr>
+              <td><span class="badge bg-warning text-dark">v{{ v.version_number }}</span></td>
+              <td>{{ v.edited_by }}</td>
+              <td class="text-nowrap">{{ v.edited_on|date:"d-M-Y H:i" }}</td>
+              <td><code>{{ v.changed_fields|join:", "|default:"—" }}</code></td>
+              <td>{{ v.edit_reason|default:"—" }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  {% endif %}
 
   <!-- Modal: Approve MDT -->
   {% if not is_approved %}
@@ -281,6 +476,16 @@
             <li><strong>Permanently lock</strong> this consensus record from casual alterations.</li>
             <li>Generate the official signed report ready for medical records.</li>
           </ul>
+
+          <!-- Quorum Evaluation Feedback in Modal -->
+          <div id="modalQuorumBox" class="p-2 rounded mb-3 border small alert-light">
+            <div class="d-flex align-items-center gap-2 mb-1">
+              <i id="modalQuorumIcon" class="bi bi-shield-check fs-5 text-primary"></i>
+              <strong id="modalQuorumTitle">Quorum Status</strong>
+            </div>
+            <div id="modalQuorumDetail" class="text-muted">Evaluating multidisciplinary attendance...</div>
+          </div>
+
           <div class="alert alert-light border small py-2 mb-0">
             <strong>Signing as:</strong> {{ user.first_name|default:user.username }} ({{ user.profile.role|default:"User" }})
           </div>
@@ -323,7 +528,7 @@
           {% for doc in doctors %}
           <label class="list-group-item list-group-item-action py-2 px-3 d-flex align-items-center justify-content-between cursor-pointer modal-user-item" data-search="{{ doc.get_display_name|lower }} {{ doc.user.username|lower }} {{ doc.department.name|default:''|lower }} {{ doc.designation.name|default:''|lower }} {{ doc.role|lower }}">
             <div class="d-flex align-items-center">
-              <input type="checkbox" class="form-check-input me-2 user-attendee-cb" value="{{ doc.get_display_name }}">
+              <input type="checkbox" class="form-check-input me-2 user-attendee-cb" value="{{ doc.get_display_name }}" data-user-id="{{ doc.user_id }}">
               <div>
                 <strong class="text-dark small">{{ doc.get_display_name }}</strong>
                 <span class="text-muted small ms-1">@{{ doc.user.username }}</span>
@@ -373,7 +578,7 @@
           <label class="form-label-compact fw-semibold">Specialty / Role (Optional)</label>
           <input type="text" id="custom_doc_role" class="form-control form-control-sm" placeholder="e.g. Visiting Paediatric Surgeon">
         </div>
-        {% if user.is_superuser or user.profile.role == 'Admin' or user.profile.role == 'SubAdmin' %}
+        {% if user_is_admin %}
         <div class="form-check mt-2">
           <input class="form-check-input" type="checkbox" id="save_to_lookups" checked>
           <label class="form-check-label small text-muted" for="save_to_lookups">
@@ -392,10 +597,118 @@
   </div>
 </div>
 {% endif %}
+{% endblock %}
 
 {% block extra_js %}
 <script>
-function addAttendee(name) {
+const CORE_SPECIALTIES = {
+  med_onc: {
+    name: 'Medical / Paediatric Oncology',
+    short: 'Med Onc',
+    patterns: [/\bmed(?:ical)?\s+onc/i, /\bpa?ed(?:iatric)?\s+onc/i, /\bmedical\s+oncology\b/i, /\bpa?ediatric\s+oncology\b/i, /\bchemotherapy\b/i]
+  },
+  rad_onc: {
+    name: 'Radiation Oncology',
+    short: 'Rad Onc',
+    patterns: [/\brad(?:iation)?\s+onc/i, /\bradiation\s+oncology\b/i, /\bradiotherapy\b/i, /\bradiation\s+therapist\b/i]
+  },
+  surg_onc: {
+    name: 'Surgical Oncology / Paediatric Surgery',
+    short: 'Surg Onc',
+    patterns: [/\bsurg(?:ical)?\s+onc/i, /\bpa?ed(?:iatric)?\s+surg/i, /\bsurgery\b/i, /\bsurgeon\b/i]
+  },
+  pathology: {
+    name: 'Pathology / Lab Medicine',
+    short: 'Pathology',
+    patterns: [/\bpathology\b/i, /\bpathologist\b/i, /\bhistopath/i, /\bcytopath/i, /\boncopathology\b/i, /\blab\s+medicine\b/i]
+  },
+  radiology: {
+    name: 'Radiology / Imaging',
+    short: 'Radiology',
+    patterns: [/\bradiology\b/i, /\bradiologist\b/i, /\bdiagnostic\s+radiology\b/i, /\bnuclear\s+medicine\b/i]
+  }
+};
+
+function evaluateMDTQuorum() {
+  const input = document.getElementById('id_attendees');
+  const text = (input ? input.value : '');
+
+  let presentCount = 0;
+  const presentNames = [];
+  const missingNames = [];
+
+  for (const [key, spec] of Object.entries(CORE_SPECIALTIES)) {
+    const isPresent = spec.patterns.some(rx => rx.test(text));
+    const badgeEl = document.getElementById(`q_${key}`);
+    if (badgeEl) {
+      const iconSpan = badgeEl.querySelector('.q-icon');
+      if (isPresent) {
+        presentCount++;
+        presentNames.push(spec.short);
+        badgeEl.className = 'badge border py-1 px-2 quorum-pill bg-success-subtle text-success-emphasis border-success fw-semibold shadow-xs';
+        if (iconSpan) iconSpan.innerHTML = '<i class="bi bi-check-circle-fill text-success"></i>';
+      } else {
+        missingNames.push(spec.short);
+        badgeEl.className = 'badge border py-1 px-2 quorum-pill bg-white text-muted border-secondary-subtle';
+        if (iconSpan) iconSpan.innerHTML = '<i class="bi bi-dash-circle text-muted"></i>';
+      }
+    }
+  }
+
+  const quorumMet = presentCount >= 3;
+  const statusBadge = document.getElementById('quorumStatusBadge');
+  const summaryText = document.getElementById('quorumSummaryText');
+  const modalBox = document.getElementById('modalQuorumBox');
+  const modalTitle = document.getElementById('modalQuorumTitle');
+  const modalDetail = document.getElementById('modalQuorumDetail');
+  const modalIcon = document.getElementById('modalQuorumIcon');
+
+  if (statusBadge) {
+    if (quorumMet) {
+      statusBadge.className = 'badge bg-success text-white fw-bold';
+      statusBadge.innerHTML = `<i class="bi bi-check-circle me-1"></i> Quorate (${presentCount}/5 Specialties)`;
+    } else {
+      statusBadge.className = 'badge bg-warning text-dark fw-bold';
+      statusBadge.innerHTML = `<i class="bi bi-exclamation-triangle me-1"></i> Incomplete (${presentCount}/5 Specialties)`;
+    }
+  }
+
+  if (summaryText) {
+    if (quorumMet) {
+      summaryText.innerHTML = `<span class="text-success fw-semibold"><i class="bi bi-check2 me-1"></i>Quorum Met:</span> Represented: <strong>${presentNames.join(', ')}</strong>${missingNames.length > 0 ? ` <span class="text-muted">(Missing: ${missingNames.join(', ')})</span>` : ''}.`;
+    } else {
+      summaryText.innerHTML = `<span class="text-warning-emphasis fw-semibold"><i class="bi bi-info-circle me-1"></i>Advisory:</span> ${presentCount}/5 core specialties represented (${presentNames.length ? presentNames.join(', ') : 'None yet'}). Recommended ≥ 3 for formal multidisciplinary consensus.`;
+    }
+  }
+
+  if (modalBox && modalTitle && modalDetail) {
+    if (quorumMet) {
+      modalBox.className = 'p-2 rounded mb-3 border small alert-success border-success';
+      if (modalIcon) modalIcon.className = 'bi bi-check-circle-fill text-success fs-5';
+      modalTitle.textContent = `Quorum Verified (${presentCount}/5 Core Specialties Present)`;
+      modalDetail.textContent = `Represented disciplines: ${presentNames.join(', ')}. Meeting satisfies institutional multidisciplinary quorum criteria.`;
+    } else {
+      modalBox.className = 'p-2 rounded mb-3 border small alert-warning border-warning';
+      if (modalIcon) modalIcon.className = 'bi bi-exclamation-triangle-fill text-warning fs-5';
+      modalTitle.textContent = `Advisory: Quorum Incomplete (${presentCount}/5 Specialties)`;
+      modalDetail.textContent = `Only ${presentNames.length ? presentNames.join(', ') : 'none'} of the 5 core disciplines detected. You can proceed with finalizing if this is a focused session.`;
+    }
+  }
+}
+
+function recordAttendeeUserId(userId) {
+  if (!userId) return;
+  const csvEl = document.getElementById('attendee_user_ids_csv');
+  if (!csvEl) return;
+  const currentIds = csvEl.value ? csvEl.value.split(',').map(s => s.trim()).filter(Boolean) : [];
+  const uidStr = String(userId);
+  if (!currentIds.includes(uidStr)) {
+    currentIds.push(uidStr);
+    csvEl.value = currentIds.join(',');
+  }
+}
+
+function addAttendee(name, userId) {
   const input = document.getElementById('id_attendees');
   if (!input) return;
   const current = input.value.trim();
@@ -404,6 +717,10 @@ function addAttendee(name) {
   } else if (!current.includes(name)) {
     input.value = current + ', ' + name;
   }
+  if (userId) {
+    recordAttendeeUserId(userId);
+  }
+  evaluateMDTQuorum();
 }
 
 function toggleAllUsers(check) {
@@ -431,7 +748,7 @@ function filterModalUsers(query) {
 function addSelectedUsers() {
   const checkboxes = document.querySelectorAll('.user-attendee-cb:checked');
   checkboxes.forEach(cb => {
-    addAttendee(cb.value);
+    addAttendee(cb.value, cb.getAttribute('data-user-id'));
     cb.checked = false;
   });
   const modalEl = document.getElementById('modalSelectUsers');
@@ -493,6 +810,19 @@ function addCustomAttendee() {
     if (modal) modal.hide();
   }
 }
+
+document.addEventListener('DOMContentLoaded', function() {
+  evaluateMDTQuorum();
+  const attendeesInput = document.getElementById('id_attendees');
+  if (attendeesInput) {
+    attendeesInput.addEventListener('input', evaluateMDTQuorum);
+    attendeesInput.addEventListener('change', evaluateMDTQuorum);
+  }
+
+  const approveModalEl = document.getElementById('modalApproveMDT');
+  if (approveModalEl) {
+    approveModalEl.addEventListener('show.bs.modal', evaluateMDTQuorum);
+  }
+});
 </script>
-{% endblock %}
 {% endblock %}

@@ -1,19 +1,19 @@
-/* Compact Clinical UI Stylesheet — Warm Pleasing Beige Theme */
+/* Compact Clinical UI Stylesheet — Projector-Optimized High-Contrast Workstation (21:1 Contrast & GIGW 3.0) */
 :root {
-  --primary-color: #1e3a8a;
-  --primary-hover: #172554;
+  --primary-color: #0d3b66;
+  --primary-hover: #002244;
   --secondary-color: #0284c7;
   
-  /* Warm Eye-Pleasing Beige Palette (Darker Beige Background + Beige Cards/Inputs) */
-  --clinical-bg: #ded5c4;          /* Soothing, low-strain noticeably darker warm beige background */
-  --card-bg: #f5ede0;              /* Pleasing warm light beige card & container background */
-  --card-border: #bfae95;          /* Crisp warm tan border */
-  --header-bg: #d5c7b0;            /* Deeper warm tan header */
-  --row-hover: #ebe0ce;            /* Warm beige hover */
-  --section-bg: #eae0ce;           /* Warm field grouping background */
+  /* Projector-Optimized High-Contrast Palette: Lighter pure white boxes for maximum projection clarity */
+  --clinical-bg: #ece7e0;          /* Subtle light-neutral backdrop that makes white boxes pop with sharp clarity */
+  --card-bg: #ffffff;              /* Crisp pure white box & card background (21:1 maximum projector luminance) */
+  --card-border: #334155;          /* Razor-sharp dark slate outline (4.8:1 against canvas, zero wash-out on screen) */
+  --header-bg: #e2ddd5;            /* Crisp defined header band with dark text */
+  --row-hover: #f1f5f9;            /* Clean light slate-blue hover */
+  --section-bg: #f8fafc;           /* Crisp off-white field grouping background */
   
-  --text-dark: #1c1917;            /* Deep warm charcoal for high-contrast readability */
-  --text-muted: #6e655c;           /* Warm muted slate */
+  --text-dark: #000000;            /* Pure black text (21:1 maximum contrast on white boxes) */
+  --text-muted: #1e293b;           /* Deep dark slate (14.2:1 contrast against white for secondary data) */
   --font-base: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
@@ -25,41 +25,41 @@ body {
   line-height: 1.4;
 }
 
-/* Global Overrides for Bootstrap elements to enforce Warm Beige Theme */
+/* Global Overrides for Bootstrap elements to enforce Projector-Optimized Theme */
 .bg-white {
-  background-color: var(--card-bg) !important;
+  background-color: #ffffff !important;
 }
 
 .card {
-  background-color: var(--card-bg);
+  background-color: #ffffff;
   border-color: var(--card-border);
 }
 
 .modal-content {
-  background-color: var(--card-bg);
-  border: 1px solid var(--card-border);
+  background-color: #ffffff;
+  border: 1.5px solid var(--card-border);
   color: var(--text-dark);
 }
 
 .modal-header {
   background-color: var(--header-bg);
-  border-bottom: 1px solid var(--card-border);
+  border-bottom: 1.5px solid var(--card-border);
 }
 
 .modal-footer {
   background-color: var(--header-bg);
-  border-top: 1px solid var(--card-border);
+  border-top: 1.5px solid var(--card-border);
 }
 
 .list-group-item {
-  background-color: var(--card-bg);
+  background-color: #ffffff;
   border-color: var(--card-border);
   color: var(--text-dark);
 }
 
 .dropdown-menu {
-  background-color: var(--card-bg);
-  border: 1px solid var(--card-border);
+  background-color: #ffffff;
+  border: 1.5px solid var(--card-border);
 }
 
 .dropdown-item {
@@ -97,22 +97,36 @@ body {
 
 /* Compact Cards */
 .card-clinical {
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
+  background: #ffffff;
+  border: 1.5px solid var(--card-border);
   border-radius: 6px;
-  box-shadow: 0 1px 3px rgba(44, 39, 32, 0.08);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.06);
   margin-bottom: 0.85rem;
 }
 .card-clinical .card-header {
   background-color: var(--header-bg);
-  border-bottom: 1px solid var(--card-border);
+  border-bottom: 1.5px solid var(--card-border);
   padding: 0.4rem 0.75rem;
   font-size: 0.85rem;
-  font-weight: 600;
-  color: #292524;
+  font-weight: 700;
+  color: #0f172a;
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+.card-clinical .card-header.bg-success,
+.card-clinical .card-header.bg-primary,
+.card-clinical .card-header.bg-dark,
+.card-header.bg-success,
+.card-header.bg-primary {
+  color: #ffffff !important;
+}
+.card-clinical .card-header.bg-success strong,
+.card-clinical .card-header.bg-primary strong,
+.card-clinical .card-header.bg-dark strong,
+.card-header.bg-success strong,
+.card-header.bg-primary strong {
+  color: #ffffff !important;
 }
 .card-clinical .card-body {
   padding: 0.75rem;
@@ -120,11 +134,11 @@ body {
 
 /* Compact Tables */
 .table {
-  --bs-table-bg: var(--card-bg);
-  --bs-table-striped-bg: #eae0ce;
-  --bs-table-hover-bg: var(--row-hover);
-  --bs-table-border-color: var(--card-border);
-  color: var(--text-dark);
+  --bs-table-bg: #ffffff;
+  --bs-table-striped-bg: #f8fafc;
+  --bs-table-hover-bg: #f1f5f9;
+  --bs-table-border-color: #cbd5e1;
+  color: #000000;
 }
 .table-compact {
   font-size: 0.82rem;
@@ -132,17 +146,18 @@ body {
 }
 .table-compact th {
   background-color: var(--header-bg);
-  color: #2e2924;
-  font-weight: 600;
-  padding: 0.35rem 0.5rem;
-  border-bottom: 1px solid var(--card-border);
+  color: #000000;
+  font-weight: 700;
+  padding: 0.4rem 0.5rem;
+  border-bottom: 1.5px solid var(--card-border);
   white-space: nowrap;
 }
 .table-compact td {
-  padding: 0.35rem 0.5rem;
+  padding: 0.38rem 0.5rem;
   vertical-align: middle;
-  border-bottom: 1px solid var(--card-border);
-  background-color: var(--card-bg);
+  border-bottom: 1px solid #cbd5e1;
+  background-color: #ffffff;
+  color: #000000;
 }
 .table-compact tbody tr:hover td {
   background-color: var(--row-hover);
@@ -156,52 +171,109 @@ body {
   border-color: var(--card-border) !important;
 }
 .form-label-compact {
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: #44403c;
-  margin-bottom: 0.15rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #000000;
+  margin-bottom: 0.2rem;
 }
 .form-control, .form-select, .form-control-sm, .form-select-sm {
   font-size: 0.82rem;
-  padding: 0.25rem 0.5rem;
+  padding: 0.28rem 0.5rem;
   border-radius: 4px;
-  border: 1px solid var(--card-border);
-  background-color: #faf4eb;
-  color: var(--text-dark);
-}
-.form-control:focus, .form-select:focus, .form-control-sm:focus, .form-select-sm:focus {
-  border-color: #0284c7;
-  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.18);
-  background-color: #fdfaf6;
-  color: var(--text-dark);
+  border: 1.5px solid var(--card-border);
+  background-color: #ffffff !important;
+  color: #000000 !important;
+  font-weight: 400 !important; /* Normal weight for contents inside box */
 }
 
-/* Status Badges */
+/* =========================================================================
+   Clinical Workstation Constraint:
+   "Dont make any text box wider than 30% width of a 15inch screen ( when displayed)."
+   On standard 15-inch displays (1366x768 to 1920x1080 scaled at 125%),
+   30% of viewport width corresponds to max ~410px - 450px.
+   ========================================================================= */
+.form-control:not([type="checkbox"]):not([type="radio"]),
+.form-select,
+textarea.form-control,
+input.form-control,
+.access-input,
+.access-select,
+.access-textarea {
+  max-width: min(30vw, 420px) !important;
+}
+
+/* Compact Prefix Dropdown */
+select.prefix-select,
+.prefix-select {
+  width: 80px !important;
+  min-width: 80px !important;
+  max-width: 80px !important;
+  flex: 0 0 80px !important;
+}
+
+/* Standalone Auth & Account Registration Card Wrappers */
+.register-card-wrapper,
+.approve-card-wrapper {
+  max-width: 520px !important;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.register-card-wrapper .form-control:not(.prefix-select),
+.register-card-wrapper .form-select:not(.prefix-select),
+.approve-card-wrapper .form-control:not(.prefix-select),
+.approve-card-wrapper .form-select:not(.prefix-select) {
+  max-width: 100% !important;
+  width: 100% !important;
+}
+.form-control:focus, .form-select:focus, .form-control-sm:focus, .form-select-sm:focus,
+.access-input:focus, .access-select:focus, .access-textarea:focus {
+  border-color: #0d3b66 !important;
+  outline: 2.5px solid #0d3b66 !important;
+  outline-offset: 1px !important;
+  box-shadow: 0 0 0 3px rgba(13, 59, 102, 0.3) !important;
+  background-color: #ffffff !important;
+  color: #000000 !important;
+}
+
+/* Disabled & Readonly Controls — Projector-Optimized High-Contrast (NIST & GIGW 3.0) */
+.form-control:disabled, .form-control[readonly],
+.form-select:disabled, .access-input:disabled, .access-select:disabled, .access-textarea:disabled {
+  background-color: #f1f5f9 !important;
+  border-color: #64748b !important;
+  color: #0f172a !important;
+  cursor: not-allowed !important;
+  opacity: 1 !important;
+  font-weight: 400 !important; /* Normal weight for contents inside disabled/readonly box */
+}
+
+/* Status Badges — High Contrast & Color Independent (NIST 15-996 Section 2.1) */
 .badge-draft {
   background-color: #fef3c7;
-  color: #92400e;
-  border: 1px solid #fcd34d;
+  color: #78350f;
+  border: 1.5px solid #d97706;
   font-size: 0.75rem;
-  padding: 0.2rem 0.45rem;
+  padding: 0.2rem 0.5rem;
   border-radius: 4px;
-  font-weight: 600;
+  font-weight: 700;
 }
 .badge-approved {
   background-color: #d1fae5;
-  color: #065f46;
-  border: 1px solid #6ee7b7;
+  color: #064e3b;
+  border: 1.5px solid #059669;
   font-size: 0.75rem;
-  padding: 0.2rem 0.45rem;
+  padding: 0.2rem 0.5rem;
   border-radius: 4px;
-  font-weight: 600;
+  font-weight: 700;
 }
 .badge-info-subtle {
   background-color: #e0f2fe;
-  color: #0369a1;
-  border: 1px solid #bae6fd;
+  color: #0c4a6e;
+  border: 1.5px solid #0284c7;
   font-size: 0.75rem;
-  padding: 0.2rem 0.45rem;
+  padding: 0.2rem 0.5rem;
   border-radius: 4px;
+  font-weight: 700;
 }
 
 /* Patient Banner */
@@ -226,22 +298,28 @@ body {
 
 /* Clinical Metric Tile */
 .metric-tile {
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
+  background: #ffffff;
+  border: 1.5px solid var(--card-border);
   border-radius: 6px;
-  padding: 0.6rem 0.85rem;
+  padding: 0.65rem 0.95rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+  box-shadow: 0 2px 4px rgba(0,0,0,0.06);
 }
 .metric-tile .metric-num {
-  font-size: 1.35rem;
-  font-weight: 700;
-  color: #1e3a8a;
+  font-size: 1.5rem;
+  font-weight: 800;
+  color: #0d3b66;
   line-height: 1;
 }
 .metric-tile .metric-label {
+  font-size: 0.78rem;
+  color: #000000;
+  text-transform: uppercase;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+}
   font-size: 0.75rem;
   color: #78716c;
   text-transform: uppercase;
@@ -422,20 +500,21 @@ body {
 .access-label {
   display: block;
   font-size: 11px;
-  font-weight: 600;
-  color: #333333;
+  font-weight: 700;
+  color: #000000;
   margin-bottom: 2px;
 }
 
 .access-input, .access-select {
   width: 100%;
-  padding: 4px 8px;
+  padding: 5px 8px;
   font-size: 12px;
   font-family: inherit;
-  border: 1px solid #a0937d;
-  border-radius: 2px;
-  background-color: #faf4eb;
-  color: #1c1917;
+  border: 1.5px solid var(--card-border);
+  border-radius: 3px;
+  background-color: #ffffff;
+  color: #000000;
+  font-weight: 400; /* Normal weight for contents inside box */
   box-sizing: border-box;
 }
 
@@ -444,10 +523,10 @@ body {
   padding: 6px 8px;
   font-size: 12px;
   font-family: inherit;
-  border: 1px solid #a0937d;
-  border-radius: 2px;
-  background-color: #faf4eb;
-  color: #1c1917;
+  border: 1.5px solid var(--card-border);
+  border-radius: 3px;
+  background-color: #ffffff;
+  color: #000000;
   box-sizing: border-box;
   resize: vertical;
 }
@@ -522,16 +601,16 @@ body {
   background: var(--row-hover);
 }
 
-/* Badges */
-.badge-admin { background: #d9534f; color: #fff; padding: 2px 6px; border-radius: 3px; font-size: 10px; font-weight: bold; }
-.badge-subadmin { background: #f0ad4e; color: #fff; padding: 2px 6px; border-radius: 3px; font-size: 10px; font-weight: bold; }
-.badge-locked { background: #6c757d; color: #fff; padding: 2px 6px; border-radius: 3px; font-size: 10px; }
+/* User Identity Badges (Reserved Non-Alarm Styling — NIST 15-996 Section 2.1) */
+.badge-admin { background: #002b49; color: #ffffff; border: 1px solid #00172e; padding: 2px 7px; border-radius: 3px; font-size: 10px; font-weight: 700; letter-spacing: 0.3px; }
+.badge-subadmin { background: #334155; color: #ffffff; border: 1px solid #1e293b; padding: 2px 7px; border-radius: 3px; font-size: 10px; font-weight: 700; letter-spacing: 0.3px; }
+.badge-locked { background: #475569; color: #ffffff; border: 1px solid #334155; padding: 2px 7px; border-radius: 3px; font-size: 10px; font-weight: 600; }
 
-/* Investigation Tab Bar (Gynae Style) */
+/* Investigation Tab Bar (Gynae Style — High Contrast) */
 .inv-tab-bar {
   display: flex;
   background: #d8cebc;
-  border-bottom: 2px solid #003366;
+  border-bottom: 2.5px solid #003366;
   padding-left: 6px;
   margin-bottom: 10px;
   flex-wrap: wrap;
@@ -539,16 +618,16 @@ body {
 
 .inv-tab {
   padding: 6px 14px;
-  font-size: 11px;
-  font-weight: bold;
-  color: #333;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #1e1b18;
   text-decoration: none;
-  border: 1px solid #bfae95;
+  border: 1.5px solid var(--card-border);
   border-bottom: none;
   background: #e6dac8;
   margin-right: 4px;
-  border-top-left-radius: 3px;
-  border-top-right-radius: 3px;
+  border-top-left-radius: 4px;
+  border-top-right-radius: 4px;
   transition: all 0.15s ease;
 }
 
@@ -561,6 +640,108 @@ body {
   background: var(--card-bg);
   color: #003366;
   border-color: #003366;
-  border-bottom: 2px solid var(--card-bg);
-  margin-bottom: -2px;
+  border-width: 2px 2px 0 2px;
+  border-bottom: 2.5px solid var(--card-bg);
+  margin-bottom: -2.5px;
+  font-weight: 800;
 }
+
+/* ==========================================================================
+   Persistent Sticky Patient Header & Accessibility (NIST.GCR.15-996 & GIGW 3.0)
+   ========================================================================== */
+
+/* Persistent Sticky Patient Demographics & Action Header (NIST Principle #24) */
+.patient-banner.sticky-patient-header {
+  position: -webkit-sticky;
+  position: sticky;
+  top: 0;
+  z-index: 1025;
+  border-radius: 0 0 6px 6px;
+  margin-bottom: 0.75rem;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32) !important;
+  border-top: none;
+  background: linear-gradient(90deg, #162438, #22334d) !important;
+  backdrop-filter: blur(4px);
+}
+
+/* High Contrast Accessible Keyboard Focus (GIGW 3.0 & NIST.GCR.15-996 #219) */
+:focus-visible {
+  outline: 2px solid #0056b3 !important;
+  outline-offset: 1px !important;
+  box-shadow: 0 0 0 3px rgba(0, 86, 179, 0.25) !important;
+}
+
+.form-control:focus, .form-select:focus {
+  border-color: #0056b3 !important;
+  box-shadow: 0 0 0 0.2rem rgba(0, 86, 179, 0.2) !important;
+}
+
+/* Skip Link for Screen Readers and Keyboard Power Users (GIGW 2.0 & 3.0) */
+.skip-link {
+  position: absolute;
+  top: -60px;
+  left: 10px;
+  background: #002244;
+  color: #ffdd80;
+  padding: 8px 16px;
+  font-weight: 700;
+  z-index: 99999;
+  border: 2px solid #ffdd80;
+  border-radius: 4px;
+  transition: top 0.15s ease-in-out;
+  text-decoration: none;
+}
+.skip-link:focus {
+  top: 10px;
+  color: #ffffff;
+}
+
+/* Keyboard Shortcut Badge */
+.kbd-shortcut {
+  font-family: SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 0.65rem;
+  background-color: rgba(255, 255, 255, 0.18);
+  color: #fdfaf6 !important;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 3px;
+  padding: 1px 4px;
+  margin-left: 3px;
+  text-transform: uppercase;
+  font-weight: normal;
+}
+
+/* Light buttons (e.g. Print Report in banner) get crisp dark blue shortcut badges */
+.btn-light .kbd-shortcut {
+  background-color: rgba(0, 0, 0, 0.08) !important;
+  color: #1e3a8a !important;
+  border: 1px solid rgba(0, 0, 0, 0.22) !important;
+}
+
+/* Dark outline buttons (e.g. Patient button in banner) get crisp white shortcut badges */
+.btn-outline-light .kbd-shortcut {
+  background-color: rgba(255, 255, 255, 0.15) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 255, 255, 0.35) !important;
+}
+
+/* High-Contrast Secondary Outline Buttons & Clean Select Controls (NIST 10:1 & GIGW 3.0) */
+.btn-outline-secondary {
+  color: #1e1b18 !important;
+  border-color: var(--card-border) !important;
+  font-weight: 600 !important;
+}
+.btn-outline-secondary:hover {
+  background-color: var(--row-hover) !important;
+  color: #000000 !important;
+  border-color: #0d3b66 !important;
+}
+
+select, select.form-select, select.form-select-sm, select.access-select, select.form-control {
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
+}
+select::-ms-expand {
+  display: none !important;
+}
+

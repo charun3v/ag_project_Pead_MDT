@@ -10,18 +10,26 @@
     <span class="text-muted small">Today: {{ today|date:"l, d-M-Y" }}</span>
   </div>
   <div class="d-flex flex-wrap gap-2 mt-2 mt-md-0">
+    <a href="{% url 'mdt_by_date' %}" class="btn btn-primary btn-sm py-1 fw-bold shadow-sm">
+      <i class="bi bi-calendar-week-fill me-1"></i> Search MDTs by Date
+    </a>
     <a href="{% url 'patient_search' %}" class="btn btn-outline-primary btn-sm py-1">
       <i class="bi bi-search me-1"></i> Search Patient / History
     </a>
+    {% if role_perms.can_register_patient %}
     <a href="{% url 'patient_create' %}" class="btn btn-primary btn-sm py-1">
       <i class="bi bi-person-plus me-1"></i> Register New Patient
     </a>
-    {% if user.is_superuser or user.profile.role == 'Admin' or user.profile.role == 'SubAdmin' %}
+    {% endif %}
+    {% if user_is_admin %}
     <a href="{% url 'export_hub' %}" class="btn btn-outline-success btn-sm py-1">
       <i class="bi bi-file-earmark-spreadsheet me-1"></i> Export Data
     </a>
-    <a href="{% url 'user_list' %}" class="btn btn-outline-secondary btn-sm py-1">
+    <a href="{% url 'user_list' %}" class="btn btn-outline-dark btn-sm py-1">
       <i class="bi bi-people me-1"></i> Manage Users
+    </a>
+    <a href="{% url 'backup_manager' %}" class="btn btn-outline-dark btn-sm py-1">
+      <i class="bi bi-database-fill-gear me-1"></i> Backup & Restore
     </a>
     {% endif %}
   </div>
@@ -50,10 +58,10 @@
   <div class="col-6 col-md-3">
     <div class="metric-tile shadow-sm border-start border-warning border-3">
       <div>
-        <div class="metric-label">Pending MDT Consensus</div>
-        <div class="metric-num text-warning">{{ stats.pending_mdt }}</div>
+        <div class="metric-label" style="color: #78350f;">Pending MDT Consensus</div>
+        <div class="metric-num" style="color: #b45309;">{{ stats.pending_mdt }}</div>
       </div>
-      <i class="bi bi-clock-history text-warning fs-3 opacity-50"></i>
+      <i class="bi bi-clock-history fs-3" style="color: #b45309; opacity: 0.85;"></i>
     </div>
   </div>
   <div class="col-6 col-md-3">
@@ -104,7 +112,7 @@
                 </td>
                 <td>{{ m.patient.name }}</td>
                 <td><span class="text-truncate d-inline-block" style="max-width: 140px;">{{ m.diagnosis|default:"—" }}</span></td>
-                <td><span class="badge bg-light text-dark border">{{ m.mdt_id|default:"Pending" }}</span></td>
+                <td><span class="text-dark font-monospace">{{ m.mdt_id|default:"Pending" }}</span></td>
                 <td><small class="text-muted text-truncate d-inline-block" style="max-width: 130px;">{{ m.discussion_purpose_display }}</small></td>
                 <td class="text-end text-nowrap">
                   <a href="{% url 'clinical_edit' m.clinical_id %}" class="btn btn-outline-secondary btn-sm py-0 px-1" title="View/Edit Clinical Case">
@@ -167,7 +175,7 @@
                   <div class="text-muted small" style="font-size: 0.72rem;">MR: {{ c.clinical_details.patient.mr_no }}</div>
                 </td>
                 <td><small class="text-truncate d-inline-block" style="max-width: 110px;">{{ c.clinical_details.diagnosis|default:"—" }}</small></td>
-                <td><span class="badge bg-light text-dark border">{{ c.mdt_id }}</span></td>
+                <td><span class="text-dark font-monospace">{{ c.mdt_id }}</span></td>
                 <td class="text-end text-nowrap">
                   <a href="{% url 'consensus_edit' c.consensus_id %}" class="btn btn-outline-secondary btn-sm py-0 px-1" title="View Consensus">
                     <i class="bi bi-eye"></i>

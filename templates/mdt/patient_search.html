@@ -4,18 +4,23 @@
 
 {% block content %}
 <!-- Search Header Card -->
-<div class="card card-clinical mb-2">
+<div class="card card-clinical mb-3 shadow-sm">
   <div class="card-body py-2 px-3">
     <form method="get" action="{% url 'patient_search' %}" class="row g-2 align-items-center">
-      <div class="col-12 col-md-5 col-lg-4">
+      <div class="col-12 col-md-6 col-lg-5">
         <div class="input-group input-group-sm">
           <span class="input-group-text bg-light text-primary"><i class="bi bi-search"></i></span>
-          <input type="text" name="q" value="{{ query }}" class="form-control form-control-sm" placeholder="Search MR Number, Patient Name, or Phone..." autofocus>
-          <button type="submit" class="btn btn-primary btn-sm px-3">Search</button>
+          <input type="text" name="q" value="{{ query }}" class="form-control form-control-sm" placeholder="Search Hospital MR Number, Patient Name, or Phone..." autofocus>
+          <button type="submit" class="btn btn-primary btn-sm px-3 fw-bold">Search</button>
         </div>
       </div>
-      <div class="col-12 col-md-7 col-lg-8 text-md-end">
-        <a href="{% url 'patient_create' %}" class="btn btn-outline-primary btn-sm py-1">
+      <div class="col-12 col-md-6 col-lg-7 text-md-end d-flex justify-content-md-end gap-2">
+        {% if query or patient %}
+        <a href="{% url 'patient_search' %}" class="btn btn-outline-secondary btn-sm py-1">
+          <i class="bi bi-list-ul me-1"></i> View All Patients
+        </a>
+        {% endif %}
+        <a href="{% url 'patient_create' %}" class="btn btn-outline-primary btn-sm py-1 fw-semibold">
           <i class="bi bi-person-plus me-1"></i> Register New Patient
         </a>
       </div>
@@ -23,42 +28,80 @@
   </div>
 </div>
 
-<!-- Multiple Matches Disambiguation -->
+<!-- Multiple Matches Disambiguation Table -->
 {% if patient_matches %}
-<div class="card card-clinical mb-2">
-  <div class="card-header bg-light py-1">
-    <strong>Matching Patients ({{ patient_matches|length }})</strong> — Click a patient to view MDT history
+<div class="card card-clinical mb-3 shadow-sm border-primary">
+  <div class="card-header bg-light py-2 px-3 d-flex justify-content-between align-items-center">
+    <div>
+      <strong class="text-primary"><i class="bi bi-search me-1"></i> Matching Patients ({{ patient_matches|length }})</strong>
+      <span class="text-muted small ms-2">Click Open to view MDT presentations or edit/delete.</span>
+    </div>
+    <span class="badge bg-primary rounded-pill">{{ patient_matches|length }} matches</span>
   </div>
   <div class="card-body p-0">
-    <div class="list-group list-group-flush small">
-      {% for p in patient_matches %}
-      <a href="{% url 'patient_search' %}?mr={{ p.mr_no }}" class="list-group-item list-group-item-action py-2 d-flex justify-content-between align-items-center">
-        <div>
-          <strong class="text-primary">{{ p.name }}</strong>
-          <span class="text-muted ms-2">MR: <code>{{ p.mr_no }}</code></span>
-          <span class="badge bg-light text-dark border ms-2">{{ p.sex }}</span>
-          <span class="badge bg-info-subtle ms-1">{{ p.format_age }}</span>
-        </div>
-        <div class="text-muted">
-          <span>{{ p.diagnosis|default:"No diagnosis" }}</span>
-          <i class="bi bi-chevron-right ms-2"></i>
-        </div>
-      </a>
-      {% endfor %}
+    <div class="table-responsive">
+      <table class="table table-sm table-hover align-middle mb-0" style="font-size: 0.78rem;">
+        <thead class="table-light">
+          <tr>
+            <th style="width: 35px;" class="text-center">#</th>
+            <th style="width: 140px;">Hospital MR No</th>
+            <th>Patient Name</th>
+            <th style="width: 90px;">Age / Sex</th>
+            <th>Primary Diagnosis</th>
+            <th style="width: 140px;">Primary Site</th>
+            <th style="width: 80px;" class="text-center">MDTs</th>
+            <th style="width: 180px;" class="text-end">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in patient_matches %}
+          <tr>
+            <td class="text-center fw-bold text-muted">{{ forloop.counter }}</td>
+            <td><code class="fw-bold fs-6">{{ p.mr_no }}</code></td>
+            <td>
+              <a href="{% url 'patient_search' %}?mr={{ p.mr_no }}" class="fw-bold text-primary text-decoration-none">
+                {{ p.name }}
+              </a>
+            </td>
+            <td>{{ p.format_age }} / {{ p.get_sex_display }}</td>
+            <td>{{ p.diagnosis|default:"No diagnosis specified" }}</td>
+            <td>{{ p.primary_treatment_site|default:"—" }} {% if p.laterality %}({{ p.laterality }}){% endif %}</td>
+            <td class="text-center">
+              <span class="badge bg-light text-primary border fw-bold">{{ p.clinical_episodes.count }}</span>
+            </td>
+            <td class="text-end text-nowrap">
+              <a href="{% url 'patient_search' %}?mr={{ p.mr_no }}" class="btn btn-primary btn-sm py-0 px-2 fw-semibold" title="View Patient & MDT History">
+                <i class="bi bi-folder2-open me-1"></i> Open
+              </a>
+              <a href="{% url 'patient_edit' p.mr_no %}" class="btn btn-outline-secondary btn-sm py-0 px-2" title="Edit Demographics">
+                <i class="bi bi-pencil"></i>
+              </a>
+              {% if user_is_admin %}
+              <a href="{% url 'patient_delete' p.mr_no %}" class="btn btn-outline-danger btn-sm py-0 px-2 fw-semibold" title="Archive / Delete Patient Record">
+                <i class="bi bi-trash3-fill me-1"></i> Delete
+              </a>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
     </div>
   </div>
 </div>
 {% endif %}
 
-<!-- Selected Patient Profile & History -->
+<!-- Selected Patient Profile Banner & History -->
 {% if patient %}
-<div class="patient-banner shadow-sm">
+<div class="patient-banner shadow-sm mb-3">
   <div class="d-flex flex-wrap align-items-center justify-content-between">
     <div>
-      <h5 class="mb-1">
-        <i class="bi bi-person-badge me-2"></i>{{ patient.name }}
-        <span class="badge bg-white text-primary ms-2" style="font-size: 0.75rem;">MR: {{ patient.mr_no }}</span>
-        <span class="badge bg-light text-dark ms-1" style="font-size: 0.75rem;">{{ patient.get_sex_display }}</span>
+      <div class="mb-1 d-flex align-items-center flex-wrap gap-2">
+        <span style="font-size: 1.15rem; font-weight: 800; color: #ffffff;"><i class="bi bi-person-badge me-2"></i>{{ patient.name }}</span>
+        <span class="text-white-50">|</span>
+        <span style="font-size: 1.15rem; font-weight: 800; color: #ffffff;">MR No: {{ patient.mr_no }}</span>
+      </div>
+        <span class="text-dark ms-1" style="font-size: 0.85rem;">({{ patient.get_sex_display }})</span>
       </h5>
       <div class="d-flex flex-wrap mt-1">
         <span class="banner-detail"><i class="bi bi-calendar3 me-1"></i>DOB: <strong>{{ patient.date_of_birth|date:"d-M-Y" }}</strong></span>
@@ -68,16 +111,26 @@
         <span class="banner-detail"><i class="bi bi-telephone me-1"></i>Phone: <strong>{{ patient.phone|default:"—" }}</strong></span>
       </div>
     </div>
-    <div class="mt-2 mt-md-0 d-flex gap-2">
+    <div class="mt-2 mt-md-0 d-flex flex-wrap gap-2">
+      {% if role_perms.can_edit_clinical %}
       <a href="{% url 'clinical_create' patient.mr_no %}" class="btn btn-warning btn-sm fw-semibold shadow-sm py-1">
         <i class="bi bi-plus-circle me-1"></i> Add New Clinical Presentation
       </a>
+      <a href="{% url 'diagnosis_detail' patient.mr_no %}" class="btn btn-outline-light btn-sm py-1 text-white border-white" title="Manage Oncologic Diagnoses">
+        <i class="bi bi-bullseye me-1"></i> Diagnoses ({{ patient.diagnoses.count }})
+      </a>
+      {% endif %}
+      {% if role_perms.can_register_patient or role_perms.can_edit_uploaded_reports %}
+      <button type="button" class="btn btn-info btn-sm text-white fw-semibold shadow-sm py-1" data-bs-toggle="modal" data-bs-target="#modalUploadPatientReports">
+        <i class="bi bi-file-earmark-arrow-up me-1"></i> Upload Prior Reports ({{ patient_reports|length }})
+      </button>
+      {% endif %}
       <a href="{% url 'patient_edit' patient.mr_no %}" class="btn btn-light btn-sm text-dark py-1">
         <i class="bi bi-pencil me-1"></i> Edit Demographics
       </a>
-      {% if user.is_superuser or user.profile.role == 'Admin' or user.profile.role == 'SubAdmin' %}
-      <a href="{% url 'patient_delete' patient.mr_no %}" class="btn btn-outline-danger btn-sm py-1" title="Delete Patient Record">
-        <i class="bi bi-trash3 me-1"></i> Delete
+      {% if user_is_admin %}
+      <a href="{% url 'patient_delete' patient.mr_no %}" class="btn btn-danger btn-sm py-1 fw-bold shadow-sm" title="Archive / Delete Patient Record">
+        <i class="bi bi-trash3-fill me-1"></i> Delete Patient
       </a>
       {% endif %}
     </div>
@@ -85,75 +138,87 @@
 </div>
 
 <!-- MDT Clinical Presentations History Table -->
-<div class="card card-clinical">
-  <div class="card-header bg-light">
+<div class="card card-clinical shadow-sm mb-3">
+  <div class="card-header bg-light d-flex justify-content-between align-items-center py-2 px-3">
     <span class="d-flex align-items-center">
       <i class="bi bi-clock-history text-primary me-2"></i>
       <strong>MDT Presentation & Discussion History</strong>
       <span class="badge bg-primary ms-2 rounded-pill">{{ patient_history|length }}</span>
     </span>
-    <small class="text-muted">Chronological episodes for this patient</small>
+    <small class="text-muted">Chronological presentations for this patient</small>
   </div>
   <div class="card-body p-0">
     <div class="table-responsive">
-      <table class="table table-compact table-hover align-middle mb-0">
-        <thead>
+      <table class="table table-sm table-hover align-middle mb-0" style="font-size: 0.78rem;">
+        <thead class="table-light">
           <tr>
-            <th>Clinical ID</th>
-            <th>Planned Date</th>
-            <th>Episode Diagnosis</th>
+            <th style="width: 125px;">Clinical ID</th>
+            <th style="width: 110px;">Planned Date</th>
+            <th style="width: 190px;">Episode Diagnosis</th>
             <th>Discussion Purpose</th>
-            <th>Clinical Status</th>
-            <th>MDT ID</th>
-            <th>MDT Status</th>
-            <th>Conducted Date</th>
-            <th class="text-end">Actions</th>
+            <th style="width: 140px;" class="text-center">Clinical Status</th>
+            <th style="width: 125px;">MDT ID</th>
+            <th style="width: 110px;" class="text-center">MDT Status</th>
+            <th style="width: 110px;">Conducted Date</th>
+            <th style="width: 195px;" class="text-end">Actions</th>
           </tr>
         </thead>
         <tbody>
           {% for ep in patient_history %}
           <tr>
             <td>
-              <a href="{% url 'clinical_edit' ep.clinical_id %}" class="fw-semibold text-decoration-none">
+              <a href="{% url 'clinical_edit' ep.clinical_id %}" class="fw-semibold text-decoration-none d-block">
                 #{{ ep.clinical_id }}
               </a>
             </td>
             <td><strong>{{ ep.date_mdt_planned|date:"d-M-Y"|default:"—" }}</strong></td>
-            <td>{{ ep.diagnosis|default:patient.diagnosis|default:"—" }}</td>
             <td>
-              <span class="badge bg-light text-secondary border">{{ ep.discussion_purpose_display }}</span>
-              {% if ep.mdt_discussion_for %}
-              <div class="text-muted small text-truncate" style="max-width: 150px;">{{ ep.mdt_discussion_for }}</div>
+              {% if ep.disease_category %}
+                <span class="badge bg-light text-dark border small d-block mb-1" style="font-size: 0.68rem; max-width: 150px;">{{ ep.disease_category.name }}</span>
+              {% endif %}
+              <div class="fw-semibold text-dark">{{ ep.diagnosis|default:patient.diagnosis|default:"—" }}</div>
+              {% if ep.secondary_diagnoses %}
+                <small class="text-muted d-block" style="font-size: 0.7rem;">+ {{ ep.secondary_diagnoses|truncatewords:5 }}</small>
               {% endif %}
             </td>
             <td>
+              <div class="fw-semibold text-primary mb-1">{{ ep.discussion_purpose_display }}</div>
+              {% if ep.mdt_discussion_for %}
+              <div class="text-muted small text-truncate" style="max-width: 180px;">{{ ep.mdt_discussion_for }}</div>
+              {% endif %}
+            </td>
+            <td class="text-center">
               {% with lock=ep.get_lock_status %}
-                {% if not lock.is_scheduled %}
+                {% if ep.consensus.status == 'Approved' or ep.status == 'Approved' or lock.is_finalized %}
+                  <span class="badge bg-success text-white" title="MDT Finalized & Approved. Clinical presentation locked.">
+                    <i class="bi bi-shield-lock-fill me-1"></i>Finalized
+                  </span>
+                {% elif not lock.is_scheduled %}
                   <span class="badge bg-secondary text-white"><i class="bi bi-pencil me-1"></i>Draft</span>
                 {% elif lock.deadline_passed %}
                   <span class="badge bg-danger text-white" title="Locked after 17:00 on {{ ep.date_mdt_planned|date:'d-M-Y' }}">
-                    <i class="bi bi-lock-fill me-1"></i>Locked (17:00 passed)
+                    <i class="bi bi-lock-fill me-1"></i>Locked
                   </span>
                 {% else %}
                   <span class="badge bg-primary text-white" title="Editable until 17:00 on {{ ep.date_mdt_planned|date:'d-M-Y' }}">
-                    <i class="bi bi-clock-history me-1"></i>Scheduled (Editable till 17:00)
+                    <i class="bi bi-clock-history me-1"></i>Scheduled
                   </span>
                 {% endif %}
               {% endwith %}
             </td>
             <td>
               {% if ep.mdt_id %}
-                <code class="fw-bold">{{ ep.mdt_id }}</code>
+                <span class="text-dark font-monospace fw-semibold">{{ ep.mdt_id }}</span>
               {% else %}
                 <span class="text-muted small">Not Generated</span>
               {% endif %}
             </td>
-            <td>
+            <td class="text-center">
               {% if ep.consensus %}
                 {% if ep.consensus.status == 'Approved' %}
-                  <span class="badge badge-approved"><i class="bi bi-check-all me-1"></i>Finalized</span>
+                  <span class="badge badge-approved"><i class="bi bi-check-all me-1"></i>Approved</span>
                 {% else %}
-                  <span class="badge badge-draft"><i class="bi bi-hourglass-split me-1"></i>Pending Review</span>
+                  <span class="badge badge-draft"><i class="bi bi-hourglass-split me-1"></i>Pending</span>
                 {% endif %}
               {% else %}
                 <span class="text-muted small">—</span>
@@ -170,7 +235,7 @@
               <a href="{% url 'clinical_edit' ep.clinical_id %}" class="btn btn-outline-secondary btn-sm py-0 px-2" title="Clinical Form & Investigations">
                 <i class="bi bi-file-earmark-medical me-1"></i> Clinical
               </a>
-              {% if ep.date_mdt_planned %}
+              {% if role_perms.can_reschedule_mdt and ep.date_mdt_planned and ep.status != 'Approved' and ep.consensus.status != 'Approved' and not ep.is_finalized %}
               <button type="button" class="btn btn-outline-warning btn-sm py-0 px-2" data-bs-toggle="modal" data-bs-target="#modalReschedule{{ ep.clinical_id }}" title="Re-schedule MDT Date">
                 <i class="bi bi-calendar-event me-1"></i> Re-schedule
               </button>
@@ -183,8 +248,8 @@
                 <i class="bi bi-tv"></i>
               </a>
               {% endif %}
-              {% if user.is_superuser or user.profile.role == 'Admin' or user.profile.role == 'SubAdmin' %}
-              <a href="{% url 'clinical_delete' ep.clinical_id %}" class="btn btn-outline-danger btn-sm py-0 px-2" title="Delete Presentation">
+              {% if user_is_admin %}
+              <a href="{% url 'clinical_delete' ep.clinical_id %}" class="btn btn-outline-danger btn-sm py-0 px-2" title="Archive / Delete Presentation">
                 <i class="bi bi-trash3"></i>
               </a>
               {% endif %}
@@ -206,12 +271,126 @@
         </tbody>
       </table>
     </div>
+    {% if patient_history %}
+    <div class="card-footer bg-light py-2 px-3 d-flex justify-content-end align-items-center border-top">
+      {% with latest_ep=patient_history.0 %}
+      <a href="{% url 'clinical_create_followup' patient.mr_no latest_ep.clinical_id %}" class="btn btn-primary btn-md px-3 py-1 fw-bold shadow-sm" style="font-size: 0.88rem;" title="Start a new Follow-up MDT episode based on most recent presentation">
+        <i class="bi bi-arrow-repeat me-1"></i> Add Follow-up MDT
+      </a>
+      {% endwith %}
+    </div>
+    {% endif %}
   </div>
 </div>
 
+<!-- Uploaded Prior Reports Summary Card -->
+{% if patient_reports or role_perms.can_register_patient or role_perms.can_edit_uploaded_reports %}
+<div class="card card-clinical shadow-sm mb-3">
+  <div class="card-header bg-light d-flex justify-content-between align-items-center py-2 px-3">
+    <span>
+      <i class="bi bi-folder-symlink text-primary me-1"></i>
+      <strong>Uploaded Prior Patient Reports &amp; Scans</strong>
+      <span class="badge bg-info text-dark ms-1 rounded-pill">{{ patient_reports|length }}</span>
+    </span>
+    {% if role_perms.can_register_patient or role_perms.can_edit_uploaded_reports %}
+    <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 fw-semibold" data-bs-toggle="modal" data-bs-target="#modalUploadPatientReports">
+      <i class="bi bi-plus-lg me-1"></i> Upload Reports
+    </button>
+    {% endif %}
+  </div>
+  {% if patient_reports %}
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-sm table-hover align-middle mb-0" style="font-size: 0.78rem;">
+        <thead class="table-light">
+          <tr>
+            <th>Report Type</th>
+            <th>File Name / Title</th>
+            <th>Size</th>
+            <th>Uploaded By</th>
+            <th>Uploaded On</th>
+            <th class="text-end">View</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for rep in patient_reports %}
+          <tr>
+            <td><span class="badge bg-primary-subtle text-primary border">{{ rep.report_type.name }}</span></td>
+            <td class="fw-semibold">
+              <a href="{{ rep.file.url }}" target="_blank" rel="noopener noreferrer" class="text-primary text-decoration-none d-inline-flex align-items-center gap-1" title="Open file in new tab">
+                <span>{{ rep.title }}</span>
+                <i class="bi bi-box-arrow-up-right" style="font-size: 0.7rem;"></i>
+              </a>
+            </td>
+            <td>{{ rep.file_size_display }}</td>
+            <td>{{ rep.uploaded_by|default:"—" }}</td>
+            <td>{{ rep.uploaded_on|date:"d-M-Y H:i" }}</td>
+            <td class="text-end">
+              <a href="{{ rep.file.url }}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm py-0 px-2">
+                <i class="bi bi-box-arrow-up-right me-1"></i> Open
+              </a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% else %}
+  <div class="card-body py-2 px-3 text-muted small fst-italic">
+    No prior patient reports uploaded yet. Front Desk, Nursing, or clinicians can attach JPG/PNG/PDF files above.
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if role_perms.can_register_patient or role_perms.can_edit_uploaded_reports %}
+<div class="modal fade" id="modalUploadPatientReports" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <form method="post" action="{% url 'uploaded_report_add' patient.mr_no %}" enctype="multipart/form-data">
+        {% csrf_token %}
+        <input type="hidden" name="next_url" value="{% url 'patient_search' %}?mr={{ patient.mr_no }}">
+        <div class="modal-header bg-primary text-white py-2">
+          <h6 class="modal-title fw-bold mb-0"><i class="bi bi-file-earmark-arrow-up me-1"></i> Upload Prior Patient Reports</h6>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body p-3">
+          <div class="small text-muted mb-2">Allowed formats: JPG, PNG, PDF. Large JPG/PNG files are automatically compressed.</div>
+          <div class="mb-2">
+            <label class="form-label-compact">Report File *</label>
+            <input type="file" name="report_files" accept=".jpg,.jpeg,.png,.pdf" class="form-control form-control-sm" required>
+          </div>
+          <div class="mb-2">
+            <label class="form-label-compact">Manual File Name / Title</label>
+            <input type="text" name="report_titles" class="form-control form-control-sm" placeholder="e.g. Outside Discharge Summary 2026">
+          </div>
+          <div class="mb-2">
+            <label class="form-label-compact">Report Type *</label>
+            <select name="report_types" class="form-select form-select-sm" required>
+              {% for rt in report_types %}
+              <option value="{{ rt.id }}">{{ rt.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div>
+            <label class="form-label-compact">Notes (Optional)</label>
+            <input type="text" name="report_notes" class="form-control form-control-sm" placeholder="Short summary or hospital source">
+          </div>
+        </div>
+        <div class="modal-footer py-1">
+          <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-primary btn-sm fw-semibold">Upload &amp; Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endif %}
+
 <!-- Reschedule MDT Modals for Patient History -->
 {% for ep in patient_history %}
-{% if ep.date_mdt_planned %}
+{% if role_perms.can_reschedule_mdt and ep.date_mdt_planned and ep.status != 'Approved' and ep.consensus.status != 'Approved' and not ep.is_finalized %}
 <div class="modal fade" id="modalReschedule{{ ep.clinical_id }}" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered modal-sm">
     <div class="modal-content">
@@ -230,11 +409,17 @@
           </p>
           {% if ep.is_locked_1700 %}
           <div class="alert alert-danger py-1 px-2 small mb-2">
-            <i class="bi bi-lock-fill me-1"></i> 17:00 hrs deadline passed (Locked). Selecting a new date will re-open editing.
+            <i class="bi bi-lock-fill me-1"></i> Lock deadline ({{ ep.get_lock_status.lock_time_str }} hrs) passed. Selecting a new date will re-open editing.
           </div>
           {% endif %}
-          <label class="form-label small fw-bold">New Planned MDT Date *</label>
-          <input type="date" name="new_date" class="form-control form-control-sm" value="{{ ep.date_mdt_planned|date:'Y-m-d' }}" required>
+          <div class="mb-2">
+            <label class="form-label small fw-bold">New Planned MDT Date *</label>
+            <input type="date" name="new_date" class="form-control form-control-sm" value="{{ ep.date_mdt_planned|date:'Y-m-d' }}" required>
+          </div>
+          <div>
+            <label class="form-label small fw-bold">Reason for Rescheduling *</label>
+            <textarea name="reschedule_reason" class="form-control form-control-sm" rows="2" placeholder="e.g. Awaiting MRI / biopsy report..." required></textarea>
+          </div>
         </div>
         <div class="modal-footer py-1">
           <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
@@ -246,6 +431,84 @@
 </div>
 {% endif %}
 {% endfor %}
+
+{% elif all_patients %}
+<!-- Complete Registered Patients Directory Table -->
+<div class="card card-clinical shadow-sm mb-3">
+  <div class="card-header bg-primary text-white py-2 px-3 d-flex justify-content-between align-items-center">
+    <strong>
+      <i class="bi bi-people-fill me-1"></i> Registered Patients Directory
+    </strong>
+    <span class="badge bg-light text-primary fw-bold" style="font-size: 0.72rem;">{{ all_patients|length }} Total Patients</span>
+  </div>
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-sm table-hover align-middle mb-0" style="font-size: 0.78rem;">
+        <thead class="table-light">
+          <tr>
+            <th style="width: 35px;" class="text-center">#</th>
+            <th style="width: 140px;">Hospital MR No</th>
+            <th>Patient Name</th>
+            <th style="width: 90px;">Age / Sex</th>
+            <th>Primary Diagnosis & Category</th>
+            <th style="width: 140px;">Primary Site</th>
+            <th style="width: 75px;" class="text-center">MDTs</th>
+            <th style="width: 110px;">Registered</th>
+            <th style="width: 195px;" class="text-end">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in all_patients %}
+          <tr>
+            <td class="text-center fw-bold text-muted">{{ forloop.counter }}</td>
+            <td><code class="fw-bold fs-6">{{ p.mr_no }}</code></td>
+            <td>
+              <a href="{% url 'patient_search' %}?mr={{ p.mr_no }}" class="fw-bold text-primary text-decoration-none">
+                {{ p.name }}
+              </a>
+            </td>
+            <td>{{ p.format_age }} / {{ p.get_sex_display }}</td>
+            <td>
+              {% if p.disease_category %}
+                <span class="badge bg-light text-dark border mb-1" style="font-size: 0.68rem;">{{ p.disease_category.name }}</span>
+              {% endif %}
+              <div class="fw-semibold text-dark">{{ p.diagnosis|default:"Not specified" }}</div>
+            </td>
+            <td>{{ p.primary_treatment_site|default:"—" }} {% if p.laterality %}({{ p.laterality }}){% endif %}</td>
+            <td class="text-center">
+              <span class="badge bg-light text-primary border fw-bold">{{ p.clinical_episodes.count }}</span>
+            </td>
+            <td>{{ p.entered_on|date:"d-M-Y"|default:"—" }}</td>
+            <td class="text-end text-nowrap">
+              <a href="{% url 'patient_search' %}?mr={{ p.mr_no }}" class="btn btn-outline-primary btn-sm py-0 px-2" title="View Patient Presentations & MDT History">
+                <i class="bi bi-folder2-open me-1"></i> Open
+              </a>
+              <a href="{% url 'patient_edit' p.mr_no %}" class="btn btn-outline-secondary btn-sm py-0 px-2" title="Edit Patient Demographics">
+                <i class="bi bi-pencil"></i>
+              </a>
+              {% if user_is_admin %}
+              <a href="{% url 'patient_delete' p.mr_no %}" class="btn btn-outline-danger btn-sm py-0 px-2 fw-semibold" title="Archive / Delete Patient Record">
+                <i class="bi bi-trash3-fill me-1"></i> Delete
+              </a>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if patient_history %}
+    <div class="card-footer bg-light py-2 px-3 d-flex justify-content-end align-items-center border-top">
+      {% with latest_ep=patient_history.0 %}
+      <a href="{% url 'clinical_create_followup' patient.mr_no latest_ep.clinical_id %}" class="btn btn-primary btn-md px-3 py-1 fw-bold shadow-sm" style="font-size: 0.88rem;" title="Start a new Follow-up MDT episode based on most recent presentation">
+        <i class="bi bi-arrow-repeat me-1"></i> Add Follow-up MDT
+      </a>
+      {% endwith %}
+    </div>
+    {% endif %}
+  </div>
+</div>
+
 {% elif query and not patient_matches %}
 <div class="alert alert-light border text-center py-4 text-muted">
   <i class="bi bi-search fs-3 d-block mb-2"></i>

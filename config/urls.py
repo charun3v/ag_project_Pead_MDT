@@ -8,6 +8,7 @@ urlpatterns = [
     path('', include('mdt.urls')),
 ]
 
+# NOTE: MEDIA_URL is deliberately NOT served publicly via static() — it is served
+# through mdt.views.protected_media_view with @login_required and path checks.
 if settings.DEBUG:
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
     urlpatterns += static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)

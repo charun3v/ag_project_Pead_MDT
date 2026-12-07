@@ -73,9 +73,9 @@
                  class="form-control form-control-sm">
         </div>
 
-        <!-- Role, Department & Designation Assignment -->
+        <!-- Role, Institution, Department & Designation Assignment -->
         <div class="row g-2 mb-3">
-          <div class="col-md-4 col-sm-12">
+          <div class="col-md-3 col-sm-6">
             <label class="form-label form-label-sm fw-bold text-secondary mb-1" style="font-size: 0.8rem;">
               Role <span class="text-danger">*</span>
             </label>
@@ -87,7 +87,27 @@
               {% endfor %}
             </select>
           </div>
-          <div class="col-md-4 col-sm-6">
+          <div class="col-md-3 col-sm-6">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <label class="form-label form-label-sm fw-bold text-secondary mb-0" style="font-size: 0.8rem;">
+                Institution / Hospital
+              </label>
+              {% if is_admin %}
+              <a href="{% url 'lookup_manager_category' 'institution' %}" target="_blank" class="small text-decoration-none text-muted" style="font-size: 0.7rem;" title="Manage Institutions in Lookups">
+                <i class="bi bi-gear-fill"></i> Lookups
+              </a>
+              {% endif %}
+            </div>
+            <select name="institution" class="form-select form-select-sm">
+              <option value="">-- None / Select Inst --</option>
+              {% for inst in institutions %}
+                <option value="{{ inst.id }}" {% if target_user and target_user.profile.institution_id == inst.id or not target_user and inst.name == 'KMIO' %}selected{% endif %}>
+                  {{ inst.name }}
+                </option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-3 col-sm-6">
             <div class="d-flex justify-content-between align-items-center mb-1">
               <label class="form-label form-label-sm fw-bold text-secondary mb-0" style="font-size: 0.8rem;">
                 Department
@@ -107,7 +127,7 @@
               {% endfor %}
             </select>
           </div>
-          <div class="col-md-4 col-sm-6">
+          <div class="col-md-3 col-sm-6">
             <div class="d-flex justify-content-between align-items-center mb-1">
               <label class="form-label form-label-sm fw-bold text-secondary mb-0" style="font-size: 0.8rem;">
                 Designation

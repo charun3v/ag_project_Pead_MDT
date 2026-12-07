@@ -31,7 +31,7 @@
           </div>
           <div class="d-flex justify-content-between mb-1">
             <span class="text-secondary fw-semibold">MDT ID:</span>
-            <code class="fw-bold fs-6">{{ clinical.mdt_id|default:"Draft / None" }}</code>
+            <span class="text-dark font-monospace fw-bold fs-6">{{ clinical.mdt_id|default:"Draft / None" }}</span>
           </div>
           <div class="d-flex justify-content-between mb-1">
             <span class="text-secondary fw-semibold">Planned MDT Date:</span>
@@ -83,10 +83,14 @@
         <!-- Deletion Form with Checkbox -->
         <form method="POST">
           {% csrf_token %}
+          <div class="mb-2">
+            <label for="deletion_reason_clinical" class="form-label small fw-bold">Reason for Archiving / Deletion</label>
+            <input type="text" name="deletion_reason" id="deletion_reason_clinical" class="form-control form-control-sm" placeholder="e.g. Erroneous duplicate episode">
+          </div>
           <div class="form-check mb-3">
             <input class="form-check-input border-danger" type="checkbox" name="confirm_delete" id="confirm_delete_clinical" required>
             <label class="form-check-label small fw-bold text-danger" for="confirm_delete_clinical">
-              I verify that I want to permanently delete clinical episode #{{ clinical.clinical_id }} (MDT: {{ clinical.mdt_id|default:'Draft' }}) for patient {{ patient.name }}.
+              I verify that I want to archive (soft-delete) clinical episode #{{ clinical.clinical_id }} (MDT: {{ clinical.mdt_id|default:'Draft' }}) for patient {{ patient.name }}.
             </label>
           </div>
 
@@ -95,7 +99,7 @@
               <i class="bi bi-x-circle me-1"></i> Cancel
             </a>
             <button type="submit" class="btn btn-danger btn-sm px-4 fw-semibold shadow-sm">
-              <i class="bi bi-trash3-fill me-1"></i> Permanently Delete Episode
+              <i class="bi bi-trash3-fill me-1"></i> Archive & Soft-Delete Episode
             </button>
           </div>
         </form>

@@ -77,6 +77,17 @@
                 <span>{{ cat_data.title }}</span>
               </a>
             {% endfor %}
+            <div style="background: #e2d5bf; padding: 6px 12px; font-weight: bold; font-size: 11px; color: #5a4b37; border-top: 1px solid #bfae95; border-bottom: 1px solid #bfae95;">
+              ⚙️ System Rules & Timing
+            </div>
+            <a href="{% url 'mdt_schedule_settings' %}" class="lookup-sidebar-link">
+              <span>🗓️</span>
+              <span>MDT Meeting Schedule Settings</span>
+            </a>
+            <a href="{% url 'backup_manager' %}" class="lookup-sidebar-link">
+              <span>💾</span>
+              <span>Database Backup & Restore</span>
+            </a>
           </div>
         </div>
       </div>
@@ -183,8 +194,13 @@
                     {% endif %}
                   </td>
                   <td style="text-align: right;" class="text-nowrap">
+                    <!-- Edit Option Button -->
+                    <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size: 11px;" title="Edit Option" onclick="openEditLookupModal('{{ item.pk }}', '{{ item.name|escapejs }}', '{{ item.display_order }}', {{ item.is_active|yesno:'true,false' }})">
+                      <i class="bi bi-pencil-square"></i> Edit
+                    </button>
+
                     <!-- Toggle Active Form -->
-                    <form method="post" action="{% url 'lookup_toggle' category item.pk %}" style="display: inline-block;">
+                    <form method="post" action="{% url 'lookup_toggle' category item.pk %}" style="display: inline-block;" class="ms-1">
                       {% csrf_token %}
                       <button type="submit" class="btn btn-sm py-0 px-2 {% if item.is_active %}btn-outline-warning text-dark{% else %}btn-outline-success{% endif %}" style="font-size: 11px;" title="{% if item.is_active %}Deactivate{% else %}Activate{% endif %}">
                         {% if item.is_active %}<i class="bi bi-pause-circle"></i> Deactivate{% else %}<i class="bi bi-play-circle"></i> Activate{% endif %}
@@ -218,6 +234,39 @@
   </div>
 </div>
 
+<!-- Modal: Edit Reference Option -->
+<div class="modal fade" id="modalEditLookup" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-sm">
+    <form method="post" id="formEditLookup" action="" class="modal-content shadow">
+      {% csrf_token %}
+      <div class="modal-header py-2 bg-light">
+        <h6 class="modal-title small fw-bold mb-0">
+          <i class="bi bi-pencil-square text-primary me-1"></i> Edit Reference Option
+        </h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body p-3">
+        <div class="mb-2">
+          <label class="form-label small fw-bold mb-1">Option Name *</label>
+          <input type="text" name="option_name" id="edit_option_name" class="form-control form-control-sm" required>
+        </div>
+        <div class="mb-2">
+          <label class="form-label small fw-bold mb-1">Display Order</label>
+          <input type="number" name="display_order" id="edit_display_order" class="form-control form-control-sm" min="1">
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="is_active" id="edit_is_active">
+          <label class="form-check-label small" for="edit_is_active">Active & Available in Dropdowns</label>
+        </div>
+      </div>
+      <div class="modal-footer py-1">
+        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-primary btn-sm fw-semibold">Save Changes</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <!-- Floating Notification Toast for Reorder -->
 <div class="position-fixed bottom-0 end-0 p-3" style="z-index: 1090;">
   <div id="reorderToast" class="toast align-items-center text-bg-success border-0 shadow" role="alert" aria-live="assertive" aria-atomic="true">
@@ -233,6 +282,16 @@
 
 {% block extra_js %}
 <script>
+function openEditLookupModal(pk, name, order, isActive) {
+  const form = document.getElementById('formEditLookup');
+  form.action = "{% url 'lookup_edit' category 0 %}".replace('/0/', '/' + pk + '/');
+  document.getElementById('edit_option_name').value = name;
+  document.getElementById('edit_display_order').value = order;
+  document.getElementById('edit_is_active').checked = !!isActive;
+  const modal = new bootstrap.Modal(document.getElementById('modalEditLookup'));
+  modal.show();
+}
+
 document.addEventListener('DOMContentLoaded', function() {
   const tableBody = document.getElementById('lookupTableBody');
   const toastEl = document.getElementById('reorderToast');
