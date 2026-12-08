@@ -3513,6 +3513,90 @@ def backup_download_view(request, filename):
 
 
 @login_required
+def api_browse_backup_dirs(request):
+    """
+    Admin-only JSON directory browser for selecting or creating a designated backup folder
+    on the server host or mounted network shares.
+    """
+    if not is_admin_only(request.user):
+        return JsonResponse({'error': 'Administrator privileges required.'}, status=403)
+
+    import string
+
+    if request.method == 'POST':
+        parent_raw = (request.POST.get('parent_path') or '').strip()
+        new_name = (request.POST.get('folder_name') or '').strip()
+        if not new_name or any(sep in new_name for sep in ('/', '\\', ':', '..')) or new_name in ('.', '..'):
+            return JsonResponse({'error': 'Enter a valid single folder name without slashes or "..".'}, status=400)
+        try:
+            parent_dir = Path(parent_raw).resolve()
+            if not parent_dir.is_dir():
+                return JsonResponse({'error': 'Parent folder does not exist.'}, status=400)
+            target_dir = (parent_dir / new_name).resolve()
+            if target_dir.parent != parent_dir:
+                return JsonResponse({'error': 'Invalid target folder path.'}, status=400)
+            os.makedirs(target_dir, exist_ok=True)
+            return JsonResponse({'status': 'ok', 'created_path': str(target_dir)})
+        except OSError as exc:
+            return JsonResponse({'error': f'Unable to create folder: {exc}'}, status=400)
+
+    setting = BackupSetting.get_settings()
+    default_dir = Path(settings.BASE_DIR / 'backups').resolve()
+    raw_path = (request.GET.get('path') or '').strip()
+    if not raw_path:
+        raw_path = setting.get_active_directory()
+
+    try:
+        target = Path(raw_path).resolve()
+        while not target.exists() and target.parent != target:
+            target = target.parent
+        if not target.exists() or not target.is_dir():
+            target = default_dir if default_dir.is_dir() else Path(settings.BASE_DIR).resolve()
+    except (OSError, ValueError):
+        target = default_dir if default_dir.is_dir() else Path(settings.BASE_DIR).resolve()
+
+    drives = []
+    if os.name == 'nt':
+        for letter in string.ascii_uppercase:
+            drive_root = f"{letter}:\\"
+            if os.path.isdir(drive_root):
+                drives.append(drive_root)
+    else:
+        drives.append('/')
+
+    folders = []
+    error_msg = None
+    skip_names = {'$recycle.bin', 'system volume information'}
+    try:
+        entries = [
+            e for e in os.scandir(target)
+            if e.is_dir() and not e.name.startswith('.') and e.name.lower() not in skip_names
+        ]
+        entries.sort(key=lambda e: e.name.lower())
+        for e in entries[:300]:
+            folders.append({'name': e.name, 'path': e.path})
+    except PermissionError:
+        error_msg = f"Permission denied reading '{target}'."
+    except OSError as exc:
+        error_msg = f"Unable to read '{target}': {exc}"
+
+    parent_path = str(target.parent) if target.parent != target else None
+    shortcuts = [
+        {'label': 'Default Backups', 'path': str(default_dir)},
+        {'label': 'User Home', 'path': str(Path.home())},
+    ]
+
+    return JsonResponse({
+        'current_path': str(target),
+        'parent_path': parent_path,
+        'drives': drives,
+        'shortcuts': shortcuts,
+        'folders': folders,
+        'error': error_msg,
+    })
+
+
+@login_required
 def protected_media_view(request, file_path):
     """Authenticated inline/download view for uploaded clinical reports and patient scans."""
     norm_rel = file_path.replace('\\', '/').lstrip('/')

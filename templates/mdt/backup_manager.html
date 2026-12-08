@@ -127,13 +127,18 @@
           <input type="hidden" name="action" value="save_settings">
 
           <!-- Designated Folder Path -->
-          <div class="mb-3" style="max-width: 420px;">
+          <div class="mb-3">
             <label class="form-label-compact fw-bold" for="id_backup_directory">
               <i class="bi bi-folder-symlink text-primary me-1"></i> Designated Backup Folder (Local or Network Share) *
             </label>
-            <input type="text" name="backup_directory" id="id_backup_directory" class="form-control form-control-sm font-monospace" style="max-width: 420px;" value="{{ setting.backup_directory }}" placeholder="e.g. D:\MDT_Backups or \\Server\Backups" required>
+            <div class="input-group input-group-sm">
+              <input type="text" name="backup_directory" id="id_backup_directory" class="form-control form-control-sm font-monospace" style="max-width: 100% !important;" value="{{ setting.backup_directory }}" placeholder="e.g. D:\MDT_Backups or \\Server\Backups" required>
+              <button type="button" class="btn btn-outline-primary fw-semibold px-3" id="btnBrowseBackupFolder" onclick="openBackupFolderBrowser()" title="Browse folders on server/PC">
+                <i class="bi bi-folder2-open me-1"></i> Browse...
+              </button>
+            </div>
             <div class="text-muted mt-1" style="font-size: 0.72rem;">
-              Full absolute directory path where backups will be automatically saved. If the folder does not exist, the system will create it automatically.
+              Full absolute directory path where backups will be automatically saved. Click <strong>Browse...</strong> to pick a folder or drive. If the folder does not exist, the system will create it automatically.
             </div>
           </div>
 
@@ -457,4 +462,237 @@
     </div>
   </div>
 </div>
+
+<!-- Server / Local Folder Browser Modal -->
+<div class="modal fade" id="modalBrowseBackupFolder" tabindex="-1" aria-labelledby="modalBrowseBackupFolderLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content shadow">
+      <div class="modal-header bg-primary text-white py-2">
+        <h6 class="modal-title fw-bold mb-0" id="modalBrowseBackupFolderLabel">
+          <i class="bi bi-folder2-open me-2"></i> Select Designated Backup Folder
+        </h6>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body p-3">
+        <!-- Drives & Quick Shortcuts -->
+        <div class="d-flex flex-wrap align-items-center gap-1 mb-2" id="browseDrivesBar">
+          <span class="small fw-semibold text-muted me-1">Drives &amp; Shortcuts:</span>
+        </div>
+
+        <!-- Current Path Navigation Bar -->
+        <div class="input-group input-group-sm mb-2">
+          <button type="button" class="btn btn-outline-secondary" id="btnBrowseUp" onclick="browseParentBackupDir()" title="Go up one folder level">
+            <i class="bi bi-arrow-up"></i> Up
+          </button>
+          <input type="text" id="browseCurrentPathInput" class="form-control font-monospace bg-light" style="max-width: 100% !important;" readonly>
+          <button type="button" class="btn btn-success fw-semibold" onclick="confirmSelectedBackupFolder()">
+            <i class="bi bi-check2-circle me-1"></i> Select This Folder
+          </button>
+        </div>
+
+        <div id="browseFolderError" class="alert alert-warning py-1 px-2 small mb-2" style="display: none;"></div>
+
+        <!-- Folder Listing -->
+        <div class="border rounded bg-white mb-2" style="height: 260px; overflow-y: auto;" id="browseFolderList">
+          <div class="text-center text-muted py-4 small">Loading folders...</div>
+        </div>
+
+        <!-- Create New Subfolder Bar -->
+        <div class="input-group input-group-sm">
+          <span class="input-group-text bg-light"><i class="bi bi-folder-plus text-primary"></i></span>
+          <input type="text" id="newBackupSubfolderName" class="form-control" style="max-width: 100% !important;" placeholder="New subfolder name inside current directory (optional)...">
+          <button type="button" class="btn btn-outline-primary fw-semibold" onclick="createBackupSubfolder()">
+            Create Folder
+          </button>
+        </div>
+      </div>
+      <div class="modal-footer py-1 px-3 bg-light">
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary btn-sm fw-bold" onclick="confirmSelectedBackupFolder()">
+          <i class="bi bi-check2-circle me-1"></i> Use Current Folder
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+let browseCurrentPath = '';
+let browseParentPath = null;
+
+function openBackupFolderBrowser() {
+  const inputEl = document.getElementById('id_backup_directory');
+  const startPath = inputEl ? inputEl.value.trim() : '';
+  const modalEl = document.getElementById('modalBrowseBackupFolder');
+  if (modalEl) {
+    bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    loadBackupDirs(startPath);
+  }
+}
+
+function loadBackupDirs(targetPath) {
+  const listEl = document.getElementById('browseFolderList');
+  const errEl = document.getElementById('browseFolderError');
+  if (errEl) errEl.style.display = 'none';
+  if (listEl) listEl.innerHTML = '<div class="text-center text-muted py-4 small">Loading folders...</div>';
+
+  const url = `{% url 'api_browse_backup_dirs' %}?path=${encodeURIComponent(targetPath || '')}`;
+  fetch(url, { credentials: 'same-origin' })
+    .then(r => r.json())
+    .then(data => {
+      if (data.error && !data.current_path) {
+        if (errEl) {
+          errEl.textContent = data.error;
+          errEl.style.display = 'block';
+        }
+        return;
+      }
+      browseCurrentPath = data.current_path || '';
+      browseParentPath = data.parent_path || null;
+
+      const pathInput = document.getElementById('browseCurrentPathInput');
+      if (pathInput) pathInput.value = browseCurrentPath;
+      const upBtn = document.getElementById('btnBrowseUp');
+      if (upBtn) upBtn.disabled = !browseParentPath;
+
+      if (data.error && errEl) {
+        errEl.textContent = data.error;
+        errEl.style.display = 'block';
+      }
+
+      // Render Drives & Shortcuts safely
+      const drivesBar = document.getElementById('browseDrivesBar');
+      if (drivesBar) {
+        drivesBar.innerHTML = '';
+        const lbl = document.createElement('span');
+        lbl.className = 'small fw-semibold text-muted me-1';
+        lbl.textContent = 'Drives & Shortcuts:';
+        drivesBar.appendChild(lbl);
+
+        (data.drives || []).forEach(drv => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'btn btn-outline-secondary btn-sm py-0 px-2 font-monospace';
+          btn.style.fontSize = '0.74rem';
+          btn.textContent = drv;
+          btn.onclick = () => loadBackupDirs(drv);
+          drivesBar.appendChild(btn);
+        });
+        (data.shortcuts || []).forEach(sc => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'btn btn-outline-primary btn-sm py-0 px-2';
+          btn.style.fontSize = '0.74rem';
+          btn.textContent = sc.label;
+          btn.onclick = () => loadBackupDirs(sc.path);
+          drivesBar.appendChild(btn);
+        });
+      }
+
+      // Render Folders safely
+      if (listEl) {
+        listEl.innerHTML = '';
+        const folders = data.folders || [];
+        if (folders.length === 0) {
+          const emptyDiv = document.createElement('div');
+          emptyDiv.className = 'text-center text-muted py-4 small fst-italic';
+          emptyDiv.textContent = 'No subfolders inside this directory. Click "Select This Folder" to use it, or create a subfolder below.';
+          listEl.appendChild(emptyDiv);
+        } else {
+          const ul = document.createElement('div');
+          ul.className = 'list-group list-group-flush';
+          folders.forEach(f => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'list-group-item list-group-item-action py-1 px-3 d-flex justify-content-between align-items-center small';
+            const left = document.createElement('span');
+            const ico = document.createElement('i');
+            ico.className = 'bi bi-folder-fill text-warning me-2';
+            const txt = document.createElement('span');
+            txt.textContent = f.name;
+            left.appendChild(ico);
+            left.appendChild(txt);
+
+            const right = document.createElement('span');
+            right.className = 'text-muted';
+            right.style.fontSize = '0.72rem';
+            right.textContent = 'Open →';
+
+            btn.appendChild(left);
+            btn.appendChild(right);
+            btn.onclick = () => loadBackupDirs(f.path);
+            ul.appendChild(btn);
+          });
+          listEl.appendChild(ul);
+        }
+      }
+    })
+    .catch(err => {
+      if (errEl) {
+        errEl.textContent = 'Failed to browse server folders: ' + err;
+        errEl.style.display = 'block';
+      }
+    });
+}
+
+function browseParentBackupDir() {
+  if (browseParentPath) {
+    loadBackupDirs(browseParentPath);
+  }
+}
+
+function createBackupSubfolder() {
+  const nameInput = document.getElementById('newBackupSubfolderName');
+  const errEl = document.getElementById('browseFolderError');
+  const folderName = nameInput ? nameInput.value.trim() : '';
+  if (!folderName) {
+    if (errEl) {
+      errEl.textContent = 'Please enter a folder name to create.';
+      errEl.style.display = 'block';
+    }
+    return;
+  }
+  const fd = new FormData();
+  fd.append('csrfmiddlewaretoken', '{{ csrf_token }}');
+  fd.append('parent_path', browseCurrentPath);
+  fd.append('folder_name', folderName);
+
+  fetch("{% url 'api_browse_backup_dirs' %}", {
+    method: 'POST',
+    body: fd,
+    credentials: 'same-origin',
+  })
+    .then(r => r.json())
+    .then(data => {
+      if (data.error) {
+        if (errEl) {
+          errEl.textContent = data.error;
+          errEl.style.display = 'block';
+        }
+        return;
+      }
+      if (nameInput) nameInput.value = '';
+      loadBackupDirs(data.created_path);
+    })
+    .catch(err => {
+      if (errEl) {
+        errEl.textContent = 'Failed to create subfolder: ' + err;
+        errEl.style.display = 'block';
+      }
+    });
+}
+
+function confirmSelectedBackupFolder() {
+  const inputEl = document.getElementById('id_backup_directory');
+  if (inputEl && browseCurrentPath) {
+    inputEl.value = browseCurrentPath;
+    inputEl.focus();
+  }
+  const modalEl = document.getElementById('modalBrowseBackupFolder');
+  if (modalEl) {
+    const inst = bootstrap.Modal.getInstance(modalEl);
+    if (inst) inst.hide();
+  }
+}
+</script>
 {% endblock %}

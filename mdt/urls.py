@@ -90,6 +90,7 @@ urlpatterns = [
 
     # Database Backup & Restore Console
     path('backup/', views.backup_manager_view, name='backup_manager'),
+    path('backup/browse-dirs/', views.api_browse_backup_dirs, name='api_browse_backup_dirs'),
     path('backup/download/<str:filename>/', views.backup_download_view, name='backup_download'),
 
     # Authenticated Protected Media Download

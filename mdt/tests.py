@@ -1264,6 +1264,31 @@ class PeadMDTTests(TestCase):
             self.assertContains(resp_admin, 'Database Backup & Restore Console')
             self.assertContains(resp_admin, res['filename'])
 
+            # Check Backup Manager UI elements & Browse Folder API (Admin-only)
+            self.assertContains(resp_admin, 'Browse...')
+            self.client.login(username='drtest', password='password123')
+            self.assertEqual(self.client.get(reverse('api_browse_backup_dirs')).status_code, 403)
+            self.client.login(username='adminuser', password='password123')
+
+            resp_browse = self.client.get(reverse('api_browse_backup_dirs') + f'?path={temp_backup_dir}')
+            self.assertEqual(resp_browse.status_code, 200)
+            browse_data = resp_browse.json()
+            self.assertEqual(browse_data['current_path'], os.path.realpath(temp_backup_dir))
+            self.assertTrue(len(browse_data['drives']) >= 1)
+
+            # Creating subfolder via Browse API works & traversal names are blocked
+            resp_mkdir_bad = self.client.post(reverse('api_browse_backup_dirs'), {
+                'parent_path': temp_backup_dir,
+                'folder_name': '../escape',
+            })
+            self.assertEqual(resp_mkdir_bad.status_code, 400)
+            resp_mkdir_ok = self.client.post(reverse('api_browse_backup_dirs'), {
+                'parent_path': temp_backup_dir,
+                'folder_name': 'DailySnapshots',
+            })
+            self.assertEqual(resp_mkdir_ok.status_code, 200)
+            self.assertTrue(os.path.isdir(os.path.join(temp_backup_dir, 'DailySnapshots')))
+
             # Test POST create_backup via view
             resp_create_post = self.client.post(
                 reverse('backup_manager'),
