@@ -56,10 +56,16 @@
               <td><span class="text-dark fw-semibold">{{ pu.profile.role|default:"Consultant" }}</span></td>
               <td>{{ pu.profile.department.name|default:"—" }}</td>
               <td class="text-muted">{{ pu.date_joined|date:"d-M-Y H:i" }}</td>
-              <td class="text-end">
+              <td class="text-end text-nowrap">
                 <a href="{% url 'user_approve' pu.id %}" class="btn btn-success btn-sm py-0 px-2 fw-semibold shadow-sm" style="font-size: 0.78rem;">
                   <i class="bi bi-person-check me-1"></i> Review & Approve
                 </a>
+                <form method="post" action="{% url 'user_reject' pu.id %}" class="d-inline ms-1" onsubmit="return confirm('Reject and permanently remove registration request for {{ pu.username|escapejs }}?');">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2 fw-semibold" style="font-size: 0.78rem;" title="Reject & Remove Request">
+                    <i class="bi bi-person-x me-1"></i> Reject
+                  </button>
+                </form>
               </td>
             </tr>
             {% endfor %}
@@ -245,6 +251,14 @@
                 <a href="{% url 'user_approve' u.id %}" class="btn btn-success btn-sm py-0 px-2 fw-semibold" style="font-size: 0.78rem;" title="Review & Approve Registration">
                   <i class="bi bi-check2-circle me-1"></i> Approve
                 </a>
+                {% if not u.is_active %}
+                <form method="post" action="{% url 'user_reject' u.id %}" class="d-inline" onsubmit="return confirm('Reject and permanently remove registration request for {{ u.username|escapejs }}?');">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2 fw-semibold" style="font-size: 0.78rem;" title="Reject & Remove Registration">
+                    <i class="bi bi-person-x"></i>
+                  </button>
+                </form>
+                {% endif %}
               {% endif %}
               <a href="{% url 'user_edit' u.id %}" class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size: 0.78rem;" title="Edit User">
                 <i class="bi bi-pencil-square me-1"></i> Edit

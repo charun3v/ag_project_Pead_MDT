@@ -151,13 +151,27 @@
           </div>
 
           <!-- Form Actions -->
-          <div class="d-flex justify-content-end gap-2 pt-2 border-top">
-            <a href="{% url 'user_list' %}" class="btn btn-outline-secondary btn-sm px-3">
-              <i class="bi bi-x-circle me-1"></i> Cancel
-            </a>
-            <button type="submit" class="btn btn-success btn-sm px-4 fw-semibold shadow-sm">
-              <i class="bi bi-check2-circle me-1"></i> Confirm & Approve Account
-            </button>
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pt-3 border-top">
+            <div>
+              {% if not target_user.is_active and not profile.is_approved %}
+              <button type="submit"
+                      formaction="{% url 'user_reject' target_user.id %}"
+                      formmethod="post"
+                      formnovalidate
+                      class="btn btn-outline-danger btn-sm px-3 fw-semibold"
+                      onclick="return confirm('Reject and permanently remove registration request for {{ target_user.username|escapejs }}?');">
+                <i class="bi bi-person-x me-1"></i> Reject Request
+              </button>
+              {% endif %}
+            </div>
+            <div class="d-flex gap-2">
+              <a href="{% url 'user_list' %}" class="btn btn-outline-secondary btn-sm px-3">
+                <i class="bi bi-x-circle me-1"></i> Cancel
+              </a>
+              <button type="submit" class="btn btn-success btn-sm px-4 fw-semibold shadow-sm">
+                <i class="bi bi-check2-circle me-1"></i> Confirm & Approve Account
+              </button>
+            </div>
           </div>
 
         </form>

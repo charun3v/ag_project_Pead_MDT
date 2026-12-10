@@ -48,6 +48,7 @@ urlpatterns = [
     path('users/', views.user_list_view, name='user_list'),
     path('users/new/', views.user_create_view, name='user_create'),
     path('users/<int:user_id>/approve/', views.user_approve_view, name='user_approve'),
+    path('users/<int:user_id>/reject/', views.user_reject_view, name='user_reject'),
     path('users/<int:user_id>/edit/', views.user_edit_view, name='user_edit'),
     path('users/<int:user_id>/toggle-active/', views.user_toggle_active_view, name='user_toggle_active'),
     path('users/<int:user_id>/toggle-quick-add/', views.user_toggle_quick_add_view, name='user_toggle_quick_add'),

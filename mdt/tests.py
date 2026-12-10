@@ -242,6 +242,58 @@ class PeadMDTTests(TestCase):
         self.assertEqual(resp_del.status_code, 302)
         self.assertFalse(User.objects.filter(username='newfellow').exists())
 
+    def test_pending_user_registration_reject(self):
+        from mdt.models import Department, Designation
+        dept = Department.objects.create(name='Radiation Oncology')
+        desig = Designation.objects.create(name='Junior Resident')
+
+        # 1. Public user submits self-registration
+        anon_client = Client()
+        resp_reg = anon_client.post(reverse('register_account'), {
+            'prefix': 'Dr.',
+            'first_name': 'Pending Resident',
+            'username': 'pendingres',
+            'department': str(dept.id),
+            'designation': str(desig.id),
+            'password': 'StrongPassword#2026!',
+            'confirm_password': 'StrongPassword#2026!',
+        })
+        self.assertEqual(resp_reg.status_code, 302)
+
+        pending_user = User.objects.filter(username='pendingres').select_related('profile').first()
+        self.assertIsNotNone(pending_user)
+        self.assertFalse(pending_user.is_active)
+        self.assertFalse(pending_user.profile.is_approved)
+
+        # 2. Admin sees Reject options on both user_list and user_approve pages
+        admin_client = Client()
+        admin_client.login(username='adminuser', password='password123')
+        resp_list = admin_client.get(reverse('user_list'))
+        self.assertContains(resp_list, reverse('user_reject', args=[pending_user.id]))
+        resp_approve_page = admin_client.get(reverse('user_approve', args=[pending_user.id]))
+        self.assertContains(resp_approve_page, reverse('user_reject', args=[pending_user.id]))
+        self.assertContains(resp_approve_page, 'Reject Request')
+
+        # 3. GET is rejected (405) and non-admin POST cannot reject
+        self.assertEqual(admin_client.get(reverse('user_reject', args=[pending_user.id])).status_code, 405)
+        non_admin_client = Client()
+        non_admin_client.login(username='drtest', password='password123')
+        resp_non_admin = non_admin_client.post(reverse('user_reject', args=[pending_user.id]))
+        self.assertEqual(resp_non_admin.status_code, 302)
+        self.assertTrue(User.objects.filter(username='pendingres').exists())
+
+        # 4. Already-approved/active user cannot be deleted via reject endpoint
+        resp_approved_reject = admin_client.post(reverse('user_reject', args=[self.user.id]))
+        self.assertEqual(resp_approved_reject.status_code, 302)
+        self.assertTrue(User.objects.filter(id=self.user.id).exists())
+
+        # 5. Admin rejects pending user -> removed & audited
+        resp_reject = admin_client.post(reverse('user_reject', args=[pending_user.id]))
+        self.assertEqual(resp_reject.status_code, 302)
+        self.assertFalse(User.objects.filter(username='pendingres').exists())
+        log = AuditLog.objects.filter(action='USER_REJECTED', record_ref='pendingres').first()
+        self.assertIsNotNone(log)
+
     def test_admin_deletion_patient_and_cascades(self):
         admin_client = Client()
         admin_client.login(username='adminuser', password='password123')

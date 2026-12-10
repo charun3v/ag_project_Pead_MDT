@@ -2519,6 +2519,50 @@ def user_approve_view(request, user_id):
     })
 
 
+@login_required
+@require_POST
+def user_reject_view(request, user_id):
+    """
+    Reject and remove a pending self-registered user account (Admin only).
+    Refuses to delete already-approved or active accounts.
+    """
+    if not is_admin_only(request.user):
+        messages.error(request, "Access restricted to Administrators.")
+        return redirect('dashboard')
+
+    target_user = get_object_or_404(User.objects.select_related('profile'), id=user_id)
+    if target_user.id == request.user.id:
+        messages.error(request, "Action blocked: You cannot reject your own account.")
+        return redirect('user_list')
+
+    profile = getattr(target_user, 'profile', None)
+    if target_user.is_active or (profile and profile.is_approved):
+        messages.error(
+            request,
+            f"User '{target_user.username}' is already approved/active. Use Edit or Delete instead."
+        )
+        return redirect('user_list')
+
+    uname = target_user.username
+    display_name = profile.get_display_name() if profile else (target_user.first_name or uname)
+    req_role = profile.role if profile else 'Unknown'
+    req_dept = profile.department.name if (profile and profile.department) else 'None'
+    req_desig = profile.designation.name if (profile and profile.designation) else 'None'
+
+    with transaction.atomic():
+        target_user.delete()
+        write_audit_log(
+            request.user,
+            "USER_REJECTED",
+            "tblUsers",
+            uname,
+            f"Admin {request.user.username} rejected pending registration for '{uname}' ({display_name}, Requested Role: '{req_role}', Dept: '{req_dept}', Desig: '{req_desig}')."
+        )
+
+    messages.success(request, f"Registration request for '{display_name}' ({uname}) has been rejected and removed.")
+    return redirect('user_list')
+
+
 # ==========================================
 # Admin Record Deletion Views
 # ==========================================
