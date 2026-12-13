@@ -1,0 +1,53 @@
+{% if ai_cdis_enabled %}
+<div class="mb-3 p-2 rounded border" style="background: #eef4fc; border-color: #9dc0eb !important;">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div class="d-flex align-items-center gap-2">
+      <span class="provenance-circle provenance-ai" title="AI Clinical Document Intelligence Service">AI</span>
+      <div>
+        <strong style="font-size: 12px; color: #003366;">AI Document Assist &amp; Split-Screen Verification</strong>
+        <div class="text-muted" style="font-size: 11px;">
+          Review uploaded reports side-by-side or upload a new report to populate structured fields in draft mode.
+        </div>
+      </div>
+    </div>
+
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      {% if patient_reports %}
+      <select id="aiReportSelector" class="form-select form-select-sm" style="width: auto; max-width: 260px;">
+        <option value="">-- Latest relevant patient reports --</option>
+        {% for rep in patient_reports %}
+        <option value="{{ rep.id }}"
+                data-url="{{ rep.file.url }}"
+                data-is-pdf="{{ rep.is_pdf|yesno:'1,0' }}"
+                {% if initial_report_id == rep.id|stringformat:'s' or instance and instance.source_report_id == rep.id %}selected{% endif %}>
+          [{{ rep.report_type.name }}] {{ rep.title|truncatechars:34 }} ({{ rep.get_ocr_status_display }})
+        </option>
+        {% endfor %}
+      </select>
+      <button type="button" id="btnAiPopulate" class="btn btn-primary btn-sm fw-semibold">
+        <i class="bi bi-magic me-1"></i> Populate from Documents
+      </button>
+      {% endif %}
+
+      <label class="btn btn-outline-primary btn-sm fw-semibold mb-0" title="Upload a PDF/JPG/PNG right here and extract">
+        <i class="bi bi-cloud-upload me-1"></i> Upload &amp; Extract
+        <input type="file" id="aiDirectUploadInput" accept=".pdf,.jpg,.jpeg,.png" class="d-none">
+      </label>
+
+      {% if source_file_url %}
+      <button type="button" id="btnToggleSourceViewer" class="btn btn-outline-secondary btn-sm fw-semibold">
+        <i class="bi bi-layout-split me-1"></i> View Source Doc
+      </button>
+      {% endif %}
+    </div>
+  </div>
+
+  <div id="aiStatusBanner" class="mt-2 small d-none"></div>
+</div>
+{% elif source_file_url %}
+<div class="mb-2 d-flex justify-content-end">
+  <a href="{{ source_file_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm">
+    <i class="bi bi-file-earmark-text me-1"></i> Open Linked Source Report
+  </a>
+</div>
+{% endif %}

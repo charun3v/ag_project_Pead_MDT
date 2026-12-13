@@ -572,7 +572,7 @@
                   <tbody>
                     {% for b in blood_tests %}
                     <tr>
-                      <td class="text-nowrap">{{ b.test_date|date:"d-M-y" }}</td>
+                      <td class="text-nowrap">{% include 'mdt/partials/_provenance_badge.html' with inv=b %} {{ b.test_date|date:"d-M-y" }}</td>
                       <td><strong>{{ b.specimen_type.name }}</strong></td>
                       <td>
                         <small>{{ b.impression|default:b.details }}</small>
@@ -614,7 +614,7 @@
                   <tbody>
                     {% for i in imaging_tests %}
                     <tr>
-                      <td class="text-nowrap">{{ i.imaging_date|date:"d-M-y" }}</td>
+                      <td class="text-nowrap">{% include 'mdt/partials/_provenance_badge.html' with inv=i %} {{ i.imaging_date|date:"d-M-y" }}</td>
                       <td><strong>{{ i.imaging_type.name }}</strong> &bull; {{ i.site.name }}</td>
                       <td>
                         <div class="small fw-semibold text-dark">{{ i.impression }}</div>
@@ -657,7 +657,7 @@
                   <tbody>
                     {% for p in pathology_tests %}
                     <tr>
-                      <td class="text-nowrap">{{ p.path_date|date:"d-M-y" }}</td>
+                      <td class="text-nowrap">{% include 'mdt/partials/_provenance_badge.html' with inv=p %} {{ p.path_date|date:"d-M-y" }}</td>
                       <td>
                         <strong>{{ p.specimen_type.name }}</strong>
                         {% if p.lab_reference_no %}<div class="text-muted" style="font-size: 0.72rem;">Ref: {{ p.lab_reference_no }}</div>{% endif %}
@@ -702,7 +702,7 @@
                   <tbody>
                     {% for m in molecular_tests %}
                     <tr>
-                      <td class="text-nowrap">{{ m.test_date|date:"d-M-y" }}</td>
+                      <td class="text-nowrap">{% include 'mdt/partials/_provenance_badge.html' with inv=m %} {{ m.test_date|date:"d-M-y" }}</td>
                       <td><strong>{{ m.test_type.name }}</strong></td>
                       <td>
                         <small>{{ m.impression|default:m.details }}</small>

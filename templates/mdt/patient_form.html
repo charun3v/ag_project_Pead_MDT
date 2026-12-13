@@ -144,6 +144,9 @@
                 <div class="col-10 col-md-3">
                   <label class="form-label-compact mb-1">Report Type</label>
                   <select name="report_types" class="form-select form-select-sm report-type-select">
+                    {% if ai_cdis_enabled %}
+                    <option value="auto" selected>🤖 Auto-detect (AI)</option>
+                    {% endif %}
                     {% for rt in report_types %}
                     <option value="{{ rt.id }}">{{ rt.name }}</option>
                     {% endfor %}
@@ -163,7 +166,7 @@
               <div class="table-responsive">
                 <table class="table table-sm table-bordered bg-white mb-0" style="font-size: 0.76rem;">
                   <thead class="table-light">
-                    <tr><th>Report Type</th><th>Manual File Name</th><th>Size</th><th>Uploaded By</th><th>File</th></tr>
+                    <tr><th>Report Type</th><th>Manual File Name</th><th>AI Status</th><th>Size</th><th>Uploaded By</th><th>File</th></tr>
                   </thead>
                   <tbody>
                     {% for rep in existing_reports %}
@@ -174,6 +177,7 @@
                           {{ rep.title }} <i class="bi bi-box-arrow-up-right ms-1" style="font-size: 0.68rem;"></i>
                         </a>
                       </td>
+                      <td><span class="badge bg-secondary-subtle text-dark border">{{ rep.get_ocr_status_display }}</span></td>
                       <td>{{ rep.file_size_display }}</td>
                       <td>{{ rep.uploaded_by }} ({{ rep.uploaded_on|date:"d-M-Y" }})</td>
                       <td><a href="{{ rep.file.url }}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size: 0.7rem;">Open</a></td>

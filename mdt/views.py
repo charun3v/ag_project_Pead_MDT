@@ -19,6 +19,7 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.db import transaction
 from django.db.models import Q
+from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_POST
 
 from .models import (
@@ -43,7 +44,15 @@ from .permissions import (
 )
 from .media_utils import (
     validate_and_process_report_upload, validate_and_compress_clinical_photo,
-    group_patient_reports_by_type
+    group_patient_reports_by_type,
+)
+from .ai_cdis_bridge import (
+    apply_provenance_from_post,
+    build_investigation_proposal,
+    get_clinician_display_name,
+    notify_aicdis_after_save,
+    register_patient_report_with_aicdis,
+    sync_patient_report_status,
 )
 from .lookup_config import LOOKUP_CONFIG, get_lookup_config
 
@@ -132,6 +141,11 @@ def _save_patient_report_uploads(request, patient, clinical=None):
             "tblPatientReport",
             patient.mr_no,
             f"Uploaded '{rep.title}' [{rt_obj.name}] ({rep.file_size_display})"
+        )
+        register_patient_report_with_aicdis(
+            rep,
+            request.user,
+            auto_classify=(raw_type_id == 'auto'),
         )
 
     return saved_count, errors
@@ -3226,15 +3240,19 @@ def investigations_hub_view(request, clinical_id):
     can_edit_inv = can_edit_investigations(request.user) and lock_status['can_edit']
     can_edit_reports = can_edit_uploaded_reports(request.user) and not clinical.is_finalized
     uploaded_reports_qs = patient.uploaded_reports.filter(soft_deleted=False).select_related('report_type')
+    if active_tab == 'uploaded':
+        for rep in uploaded_reports_qs[:15]:
+            if rep.ocr_status in ('pending', 'ready') and isinstance(rep.parsed_payload, dict) and rep.parsed_payload.get('ai_cdis', {}).get('document_id'):
+                sync_patient_report_status(rep, user=request.user)
 
     context = {
         'clinical': clinical,
         'patient': patient,
         'active_tab': active_tab,
-        'blood_tests': clinical.blood_tests.all(),
-        'imaging_tests': clinical.imaging_tests.all(),
-        'pathology_tests': clinical.pathology_tests.all(),
-        'molecular_tests': clinical.molecular_tests.all(),
+        'blood_tests': clinical.blood_tests.select_related('source_report').all(),
+        'imaging_tests': clinical.imaging_tests.select_related('source_report').all(),
+        'pathology_tests': clinical.pathology_tests.select_related('source_report').all(),
+        'molecular_tests': clinical.molecular_tests.select_related('source_report').all(),
         'uploaded_reports': uploaded_reports_qs,
         'uploaded_report_sections': group_patient_reports_by_type(uploaded_reports_qs),
         'report_types': _get_active_report_types(),
@@ -3242,6 +3260,7 @@ def investigations_hub_view(request, clinical_id):
         'lock_status': lock_status,
         'can_edit': can_edit_inv,
         'can_edit_reports': can_edit_reports,
+        'can_confirm_ai': can_edit_clinical(request.user),
     }
     return render(request, 'mdt/investigations/investigations_hub.html', context)
 
@@ -3279,15 +3298,22 @@ def _handle_investigation_form(
             inv = form.save(commit=False)
             inv.clinical_details = clinical
             inv.entered_by = request.user.username
+            confirm_requested = request.POST.get('ai_confirm_now', '').strip() == '1'
+            if confirm_requested and not can_edit_clinical(request.user):
+                messages.error(request, "Only Residents or Consultants can confirm AI-generated clinical reports.")
+                return redirect(f"{reverse('investigations_hub', kwargs={'clinical_id': clinical_id})}?tab={tab_name}")
+            apply_provenance_from_post(inv=inv, request=request)
             inv.save()
             verb = "updated" if instance else "recorded"
+            suffix = " [Human Confirmed]" if inv.is_human_confirmed else (" [AI Draft]" if inv.data_source == 'ai' else "")
             write_audit_log(
                 request.user,
                 f"{'EDIT' if instance else 'ADD'}_{audit_prefix}",
                 table_name,
                 patient.mr_no,
-                f"Inv ID: {inv.id}"
+                f"Inv ID: {inv.id}{suffix}"
             )
+            notify_aicdis_after_save(investigation=inv, patient=patient, modality=tab_name, user=request.user)
             messages.success(request, f"{label} investigation {verb} successfully.")
             return redirect(f"{reverse('investigations_hub', kwargs={'clinical_id': clinical_id})}?tab={tab_name}")
         for field, err_list in form.errors.items():
@@ -3299,13 +3325,174 @@ def _handle_investigation_form(
             initial={date_field: timezone.localdate()} if not instance else {}
         )
 
+    patient_reports = patient.uploaded_reports.filter(soft_deleted=False).select_related('report_type')
+    initial_report_id = request.GET.get('report_id', '').strip()
+    source_file_url = ''
+    source_is_pdf = False
+    if instance and instance.source_report and instance.source_report.file:
+        source_file_url = instance.source_report.file.url
+        source_is_pdf = instance.source_report.is_pdf
+    elif instance and instance.attachment:
+        source_file_url = instance.attachment.url
+        source_is_pdf = instance.attachment.name.lower().endswith('.pdf')
+
     return render(request, template_name, {
         'form': form,
         'clinical': clinical,
         'patient': patient,
         'instance': instance,
         'is_edit': bool(instance),
+        'modality': tab_name,
+        'date_field_name': date_field,
+        'patient_reports': patient_reports,
+        'initial_report_id': initial_report_id,
+        'source_file_url': source_file_url,
+        'source_is_pdf': source_is_pdf,
+        'can_confirm_ai': can_edit_clinical(request.user),
     })
+
+
+@login_required
+def ai_cdis_populate_view(request, clinical_id, modality):
+    """JSON endpoint returning split-screen AI proposal & source report metadata for an investigation form."""
+    if modality not in {'blood', 'imaging', 'pathology', 'molecular'}:
+        return JsonResponse({'ok': False, 'error': 'Invalid investigation modality.'}, status=400)
+    if not can_edit_investigations(request.user):
+        return JsonResponse({'ok': False, 'error': 'Permission denied.'}, status=403)
+
+    clinical = get_object_or_404(
+        ClinicalDetails.objects.select_related('patient'),
+        clinical_id=clinical_id, soft_deleted=False, patient__soft_deleted=False,
+    )
+    rep = None
+    rep_id = request.GET.get('report_id', '').strip()
+    if rep_id.isdigit():
+        rep = get_object_or_404(
+            PatientReport.objects.select_related('patient', 'report_type'),
+            id=int(rep_id), patient=clinical.patient, soft_deleted=False,
+        )
+
+    proposal = build_investigation_proposal(
+        patient=clinical.patient,
+        modality=modality,
+        user=request.user,
+        report=rep,
+    )
+    return JsonResponse(proposal)
+
+
+@login_required
+@require_POST
+def ai_cdis_upload_and_populate_view(request, clinical_id, modality):
+    """Upload a new report directly from an investigation form, register with AI-CDIS, and return split-screen data."""
+    if modality not in {'blood', 'imaging', 'pathology', 'molecular'}:
+        return JsonResponse({'ok': False, 'error': 'Invalid investigation modality.'}, status=400)
+    if not can_edit_investigations(request.user):
+        return JsonResponse({'ok': False, 'error': 'Permission denied.'}, status=403)
+
+    clinical = get_object_or_404(
+        ClinicalDetails.objects.select_related('patient'),
+        clinical_id=clinical_id, soft_deleted=False, patient__soft_deleted=False,
+    )
+    uploaded = request.FILES.get('report_file')
+    if not uploaded:
+        return JsonResponse({'ok': False, 'error': 'Please choose a PDF, JPG, or PNG report file first.'}, status=400)
+
+    try:
+        processed_file, mime_type, final_size = validate_and_process_report_upload(uploaded)
+    except ValidationError as exc:
+        return JsonResponse({'ok': False, 'error': '; '.join(exc.messages)}, status=400)
+
+    modality_rt_hints = {
+        'blood': ['blood', 'lab', 'haem'],
+        'imaging': ['imag', 'radiol', 'scan', 'ct', 'mri'],
+        'pathology': ['path', 'histo', 'biopsy'],
+        'molecular': ['molec', 'genet', 'ihc'],
+    }
+    hints = modality_rt_hints.get(modality, [])
+    active_rts = _get_active_report_types()
+    rt_obj = None
+    for rt in active_rts:
+        if any(h in rt.name.lower() for h in hints):
+            rt_obj = rt
+            break
+    rt_obj = rt_obj or active_rts.first() or ReportType.objects.order_by('display_order', 'id').first()
+    if not rt_obj:
+        return JsonResponse({'ok': False, 'error': 'No active Report Type configured.'}, status=400)
+
+    title = os.path.splitext(os.path.basename(uploaded.name))[0][:200]
+    rep = PatientReport.objects.create(
+        patient=clinical.patient,
+        clinical_details=clinical,
+        report_type=rt_obj,
+        title=title,
+        file=processed_file,
+        original_filename=os.path.basename(uploaded.name)[:255],
+        file_size_bytes=final_size,
+        mime_type=mime_type,
+        uploaded_by=request.user.username,
+    )
+    write_audit_log(
+        request.user,
+        "UPLOAD_PATIENT_REPORT",
+        "tblPatientReport",
+        clinical.patient.mr_no,
+        f"Uploaded '{rep.title}' [{rt_obj.name}] from {modality} form"
+    )
+    register_patient_report_with_aicdis(rep, request.user, auto_classify=False)
+    proposal = build_investigation_proposal(
+        patient=clinical.patient,
+        modality=modality,
+        user=request.user,
+        report=rep,
+    )
+    proposal.setdefault('report_id', rep.id)
+    proposal.setdefault('report_title', rep.title)
+    proposal.setdefault('report_url', rep.file.url if rep.file else '')
+    proposal.setdefault('report_is_pdf', rep.is_pdf)
+    proposal.setdefault('report_is_image', rep.is_image)
+    return JsonResponse(proposal)
+
+
+@login_required
+@require_POST
+def confirm_investigation_view(request, inv_type, inv_id):
+    """Human-in-the-Loop explicit confirmation promoting an (AI) / (IH) investigation to (HC)."""
+    if not can_edit_clinical(request.user):
+        messages.error(request, "Permission denied: only Residents or Consultants can confirm AI reports.")
+        return redirect('dashboard')
+
+    model_map = {
+        'blood': (BloodInvestigation, 'blood'),
+        'imaging': (ImagingInvestigation, 'imaging'),
+        'pathology': (PathologyInvestigation, 'pathology'),
+        'molecular': (MolecularInvestigation, 'molecular'),
+    }
+    if inv_type not in model_map:
+        raise Http404("Invalid investigation category.")
+    model_cls, tab_name = model_map[inv_type]
+    inv = get_object_or_404(model_cls.objects.select_related('clinical_details__patient'), id=inv_id)
+    clinical = inv.clinical_details
+    lock_status = clinical.get_lock_status(request.user)
+    if not lock_status['can_edit']:
+        messages.error(request, "Case is locked or finalized and cannot be modified.")
+        return redirect(f"{reverse('investigations_hub', kwargs={'clinical_id': clinical.clinical_id})}?tab={tab_name}")
+
+    inv.is_human_confirmed = True
+    inv.confirmed_by = get_clinician_display_name(request.user)
+    inv.confirmed_on = timezone.now()
+    inv.save(update_fields=['is_human_confirmed', 'confirmed_by', 'confirmed_on'])
+    write_audit_log(
+        request.user,
+        f"CONFIRM_AI_{inv_type.upper()}",
+        f"tbl{inv_type.title()}Investigation",
+        clinical.patient.mr_no,
+        f"Human Confirmed Inv ID: {inv.id} by {inv.confirmed_by}"
+    )
+    notify_aicdis_after_save(investigation=inv, patient=clinical.patient, modality=tab_name, user=request.user)
+    messages.success(request, f"{inv_type.title()} investigation marked as Human Confirmed (HC).")
+    fallback = f"{reverse('investigations_hub', kwargs={'clinical_id': clinical.clinical_id})}?tab={tab_name}"
+    return redirect(_safe_redirect_url(request, request.POST.get('next_url') or request.META.get('HTTP_REFERER'), fallback=fallback))
 
 
 @login_required
@@ -3640,6 +3827,7 @@ def api_browse_backup_dirs(request):
     })
 
 
+@xframe_options_sameorigin
 @login_required
 def protected_media_view(request, file_path):
     """Authenticated inline/download view for uploaded clinical reports and patient scans."""

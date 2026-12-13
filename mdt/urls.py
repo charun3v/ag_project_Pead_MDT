@@ -85,6 +85,9 @@ urlpatterns = [
     path('clinical/<int:clinical_id>/investigations/pathology/<int:inv_id>/edit/', views.pathology_form_view, name='pathology_edit'),
     path('clinical/<int:clinical_id>/investigations/molecular/add/', views.molecular_form_view, name='molecular_add'),
     path('clinical/<int:clinical_id>/investigations/molecular/<int:inv_id>/edit/', views.molecular_form_view, name='molecular_edit'),
+    path('clinical/<int:clinical_id>/investigations/<str:modality>/ai-populate/', views.ai_cdis_populate_view, name='ai_cdis_populate'),
+    path('clinical/<int:clinical_id>/investigations/<str:modality>/ai-upload-populate/', views.ai_cdis_upload_and_populate_view, name='ai_cdis_upload_and_populate'),
+    path('investigations/<str:inv_type>/<int:inv_id>/confirm/', views.confirm_investigation_view, name='confirm_investigation'),
 
     # Audit Logs
     path('audit-log/', views.audit_log_view, name='audit_log_view'),

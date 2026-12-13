@@ -1,3 +1,5 @@
+from django.conf import settings
+
 from .permissions import get_role_permissions, is_admin
 
 
@@ -8,4 +10,5 @@ def role_permissions_context(request):
     return {
         'role_perms': perms,
         'user_is_admin': is_admin(user),
+        'ai_cdis_enabled': bool(getattr(settings, 'AI_CDIS_ENABLED', False)),
     }

@@ -150,7 +150,10 @@
           <tbody>
             {% for b in blood_tests %}
             <tr>
-              <td class="fw-semibold text-nowrap">{{ b.test_date|date:"d-M-Y" }}</td>
+              <td class="fw-semibold text-nowrap">
+                {% include 'mdt/partials/_provenance_badge.html' with inv=b %}
+                <span class="ms-1">{{ b.test_date|date:"d-M-Y" }}</span>
+              </td>
               <td><strong style="color: #003366;">{{ b.specimen_type.name }}</strong></td>
               <td>{{ b.details|linebreaksbr }}</td>
               <td><span class="badge bg-secondary-subtle text-dark border px-2">{{ b.impression|default:"—" }}</span></td>
@@ -159,12 +162,22 @@
                 <a href="{{ b.attachment.url }}" target="_blank" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size: 11px;">
                   <i class="bi bi-paperclip"></i> File
                 </a>
+                {% elif b.source_report %}
+                <a href="{{ b.source_report.file.url }}" target="_blank" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size: 11px;" title="Source: {{ b.source_report.title }}">
+                  <i class="bi bi-file-earmark-text"></i> Src
+                </a>
                 {% else %}
                 <span class="text-muted small">—</span>
                 {% endif %}
               </td>
               {% if can_edit %}
               <td style="text-align: right;" class="text-nowrap">
+                {% if not b.is_human_confirmed and b.data_source == 'ai' and can_confirm_ai %}
+                <form method="post" action="{% url 'confirm_investigation' 'blood' b.id %}" class="d-inline">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-sm btn-success py-0 px-1 me-1" title="Human-in-the-Loop Confirm (AI → HC)">✓</button>
+                </form>
+                {% endif %}
                 <a href="{% url 'blood_edit' clinical.clinical_id b.id %}" class="btn btn-sm btn-outline-secondary py-0 px-1" title="Edit Record">
                   <i class="bi bi-pencil"></i>
                 </a>
@@ -220,7 +233,10 @@
           <tbody>
             {% for i in imaging_tests %}
             <tr>
-              <td class="fw-semibold text-nowrap">{{ i.imaging_date|date:"d-M-Y" }}</td>
+              <td class="fw-semibold text-nowrap">
+                {% include 'mdt/partials/_provenance_badge.html' with inv=i %}
+                <span class="ms-1">{{ i.imaging_date|date:"d-M-Y" }}</span>
+              </td>
               <td><span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2">{{ i.imaging_type.name }}</span></td>
               <td><strong>{{ i.site.name }}</strong></td>
               <td>{{ i.details|linebreaksbr }}</td>
@@ -234,12 +250,22 @@
                 <a href="{{ i.attachment.url }}" target="_blank" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size: 11px;">
                   <i class="bi bi-paperclip"></i> Scan
                 </a>
+                {% elif i.source_report %}
+                <a href="{{ i.source_report.file.url }}" target="_blank" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size: 11px;" title="Source: {{ i.source_report.title }}">
+                  <i class="bi bi-file-earmark-text"></i> Src
+                </a>
                 {% else %}
                 <span class="text-muted small">—</span>
                 {% endif %}
               </td>
               {% if can_edit %}
               <td style="text-align: right;" class="text-nowrap">
+                {% if not i.is_human_confirmed and i.data_source == 'ai' and can_confirm_ai %}
+                <form method="post" action="{% url 'confirm_investigation' 'imaging' i.id %}" class="d-inline">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-sm btn-success py-0 px-1 me-1" title="Human-in-the-Loop Confirm (AI → HC)">✓</button>
+                </form>
+                {% endif %}
                 <a href="{% url 'imaging_edit' clinical.clinical_id i.id %}" class="btn btn-sm btn-outline-secondary py-0 px-1" title="Edit Study">
                   <i class="bi bi-pencil"></i>
                 </a>
@@ -295,7 +321,10 @@
           <tbody>
             {% for p in pathology_tests %}
             <tr>
-              <td class="fw-semibold text-nowrap">{{ p.path_date|date:"d-M-Y" }}</td>
+              <td class="fw-semibold text-nowrap">
+                {% include 'mdt/partials/_provenance_badge.html' with inv=p %}
+                <span class="ms-1">{{ p.path_date|date:"d-M-Y" }}</span>
+              </td>
               <td>
                 <strong style="color: #003366;">{{ p.specimen_type.name }}</strong>
                 {% if p.lab_reference_no %}
@@ -314,12 +343,22 @@
                 <a href="{{ p.attachment.url }}" target="_blank" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size: 11px;">
                   <i class="bi bi-paperclip"></i> PDF
                 </a>
+                {% elif p.source_report %}
+                <a href="{{ p.source_report.file.url }}" target="_blank" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size: 11px;" title="Source: {{ p.source_report.title }}">
+                  <i class="bi bi-file-earmark-text"></i> Src
+                </a>
                 {% else %}
                 <span class="text-muted small">—</span>
                 {% endif %}
               </td>
               {% if can_edit %}
               <td style="text-align: right;" class="text-nowrap">
+                {% if not p.is_human_confirmed and p.data_source == 'ai' and can_confirm_ai %}
+                <form method="post" action="{% url 'confirm_investigation' 'pathology' p.id %}" class="d-inline">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-sm btn-success py-0 px-1 me-1" title="Human-in-the-Loop Confirm (AI → HC)">✓</button>
+                </form>
+                {% endif %}
                 <a href="{% url 'pathology_edit' clinical.clinical_id p.id %}" class="btn btn-sm btn-outline-secondary py-0 px-1" title="Edit Report">
                   <i class="bi bi-pencil"></i>
                 </a>
@@ -375,7 +414,10 @@
           <tbody>
             {% for m in molecular_tests %}
             <tr>
-              <td class="fw-semibold text-nowrap">{{ m.test_date|date:"d-M-Y" }}</td>
+              <td class="fw-semibold text-nowrap">
+                {% include 'mdt/partials/_provenance_badge.html' with inv=m %}
+                <span class="ms-1">{{ m.test_date|date:"d-M-Y" }}</span>
+              </td>
               <td><span class="badge bg-info-subtle text-info-emphasis border border-info-subtle px-2">{{ m.test_type.name }}</span></td>
               <td>{{ m.lab_reference_no|default:"—" }}</td>
               <td>{{ m.details|linebreaksbr }}</td>
@@ -389,12 +431,22 @@
                 <a href="{{ m.attachment.url }}" target="_blank" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size: 11px;">
                   <i class="bi bi-paperclip"></i> File
                 </a>
+                {% elif m.source_report %}
+                <a href="{{ m.source_report.file.url }}" target="_blank" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size: 11px;" title="Source: {{ m.source_report.title }}">
+                  <i class="bi bi-file-earmark-text"></i> Src
+                </a>
                 {% else %}
                 <span class="text-muted small">—</span>
                 {% endif %}
               </td>
               {% if can_edit %}
               <td style="text-align: right;" class="text-nowrap">
+                {% if not m.is_human_confirmed and m.data_source == 'ai' and can_confirm_ai %}
+                <form method="post" action="{% url 'confirm_investigation' 'molecular' m.id %}" class="d-inline">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-sm btn-success py-0 px-1 me-1" title="Human-in-the-Loop Confirm (AI → HC)">✓</button>
+                </form>
+                {% endif %}
                 <a href="{% url 'molecular_edit' clinical.clinical_id m.id %}" class="btn btn-sm btn-outline-secondary py-0 px-1" title="Edit Test">
                   <i class="bi bi-pencil"></i>
                 </a>
@@ -481,6 +533,19 @@
                 <div>{{ rep.uploaded_on|date:"d-M-Y H:i" }}</div>
               </td>
               <td style="text-align: right;" class="text-nowrap">
+                {% if ai_cdis_enabled and can_edit %}
+                <div class="btn-group d-inline-block me-1">
+                  <button type="button" class="btn btn-sm btn-outline-success py-0 px-2 dropdown-toggle" data-bs-toggle="dropdown" title="Open form and populate with AI">
+                    AI Populate
+                  </button>
+                  <ul class="dropdown-menu dropdown-menu-end small">
+                    <li><a class="dropdown-item" href="{% url 'blood_add' clinical.clinical_id %}?report_id={{ rep.id }}">🩸 Blood Form</a></li>
+                    <li><a class="dropdown-item" href="{% url 'imaging_add' clinical.clinical_id %}?report_id={{ rep.id }}">🩻 Imaging Form</a></li>
+                    <li><a class="dropdown-item" href="{% url 'pathology_add' clinical.clinical_id %}?report_id={{ rep.id }}">🔬 Pathology Form</a></li>
+                    <li><a class="dropdown-item" href="{% url 'molecular_add' clinical.clinical_id %}?report_id={{ rep.id }}">🧬 Molecular Form</a></li>
+                  </ul>
+                </div>
+                {% endif %}
                 <a href="{{ rep.file.url }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-primary py-0 px-2" title="Open Uploaded File in New Tab">
                   <i class="bi bi-eye me-1"></i> View
                 </a>
@@ -536,6 +601,9 @@
                 <div class="mb-2">
                   <label class="form-label-compact">Report Section (Category) *</label>
                   <select name="report_types" class="form-select form-select-sm" required>
+                    {% if ai_cdis_enabled %}
+                    <option value="auto" selected>🤖 Auto-detect (AI)</option>
+                    {% endif %}
                     {% for rt in report_types %}
                     <option value="{{ rt.id }}">{{ rt.name }}</option>
                     {% endfor %}

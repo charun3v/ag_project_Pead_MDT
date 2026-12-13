@@ -745,3 +745,46 @@ select::-ms-expand {
   display: none !important;
 }
 
+/* Data Provenance & Human-in-the-Loop Circular Badges (AI / HC / M / IH) */
+.provenance-circle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: -0.2px;
+  line-height: 1;
+  cursor: help;
+  vertical-align: middle;
+  border: 1.5px solid transparent;
+  user-select: none;
+  flex-shrink: 0;
+}
+.provenance-ai {
+  background-color: #dbeafe;
+  color: #1d4ed8;
+  border-color: #3b82f6;
+}
+.provenance-hc {
+  background-color: #dcfce7;
+  color: #15803d;
+  border-color: #16a34a;
+}
+.provenance-m {
+  background-color: #f1f5f9;
+  color: #475569;
+  border-color: #94a3b8;
+}
+.provenance-ih {
+  background-color: #ccfbf1;
+  color: #0f766e;
+  border-color: #14b8a6;
+}
+.ai-populated-field {
+  border-left: 3px solid #2563eb !important;
+  background-color: #f8fbff !important;
+}
+

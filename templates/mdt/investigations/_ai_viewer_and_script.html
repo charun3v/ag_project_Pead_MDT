@@ -1,0 +1,288 @@
+{% if ai_cdis_enabled or source_file_url %}
+<div id="aiViewerColumn" class="col-lg-6 d-none">
+  <div class="card border-primary-subtle shadow-sm h-100">
+    <div class="card-header py-1 px-2 d-flex justify-content-between align-items-center" style="background: #dbeafe; color: #003366;">
+      <strong style="font-size: 12px;">
+        <i class="bi bi-file-earmark-medical me-1"></i>
+        Original Report: <span id="aiViewerTitle">{{ source_file_url|yesno:"Linked Source Document,Document Preview" }}</span>
+      </strong>
+      <div class="d-flex align-items-center gap-1">
+        <a id="aiViewerOpenNewTab" href="{{ source_file_url|default:'#' }}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size: 11px;">
+          <i class="bi bi-box-arrow-up-right"></i> Full Tab
+        </a>
+        <button type="button" id="btnCloseSplitViewer" class="btn btn-outline-secondary btn-sm py-0 px-1" title="Collapse split view">
+          <i class="bi bi-x-lg"></i>
+        </button>
+      </div>
+    </div>
+
+    <div class="p-2 bg-light border-bottom" id="aiDocumentPreviewBox" style="height: 410px; overflow: auto;">
+      <iframe id="aiViewerFrame" src="" class="w-100 h-100 border rounded d-none" title="Original clinical report"></iframe>
+      <img id="aiViewerImage" src="" alt="Original clinical report image" class="img-fluid rounded border d-none mx-auto d-block">
+      <div id="aiViewerPlaceholder" class="text-center text-muted small py-5">
+        Select a document or click <strong>Populate from Documents</strong> to view the original report here.
+      </div>
+    </div>
+
+    <div class="p-2" style="max-height: 280px; overflow-y: auto;">
+      <div class="d-flex justify-content-between align-items-center mb-1">
+        <strong style="font-size: 11.5px; color: #003366;">
+          <i class="bi bi-list-check me-1"></i> Extracted Structured Parameters &amp; Evidence
+        </strong>
+        <span id="aiSchemaBadge" class="badge bg-secondary-subtle text-dark border d-none" style="font-size: 10px;"></span>
+      </div>
+      <div id="aiConflictBox" class="alert alert-warning py-1 px-2 small d-none mb-2"></div>
+      <div id="aiStructuredList" class="small text-muted">
+        AI extracted items and exact supporting quotes will appear here after extraction.
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  const splitContainer = document.getElementById('invSplitContainer');
+  const formCol = document.getElementById('invFormColumn');
+  const viewerCol = document.getElementById('aiViewerColumn');
+  if (!splitContainer || !formCol || !viewerCol) return;
+
+  const populateUrl = "{% url 'ai_cdis_populate' clinical.clinical_id modality %}";
+  const uploadPopulateUrl = "{% url 'ai_cdis_upload_and_populate' clinical.clinical_id modality %}";
+  const dateFieldId = "id_{{ date_field_name }}";
+
+  const selector = document.getElementById('aiReportSelector');
+  const btnPopulate = document.getElementById('btnAiPopulate');
+  const directUpload = document.getElementById('aiDirectUploadInput');
+  const btnToggleSource = document.getElementById('btnToggleSourceViewer');
+  const btnCloseSplit = document.getElementById('btnCloseSplitViewer');
+  const statusBanner = document.getElementById('aiStatusBanner');
+
+  const frameEl = document.getElementById('aiViewerFrame');
+  const imgEl = document.getElementById('aiViewerImage');
+  const placeholderEl = document.getElementById('aiViewerPlaceholder');
+  const titleEl = document.getElementById('aiViewerTitle');
+  const openNewTabEl = document.getElementById('aiViewerOpenNewTab');
+  const structuredListEl = document.getElementById('aiStructuredList');
+  const schemaBadgeEl = document.getElementById('aiSchemaBadge');
+  const conflictBoxEl = document.getElementById('aiConflictBox');
+
+  const sourceInput = document.getElementById('id_ai_data_source');
+  const confirmInput = document.getElementById('id_ai_confirm_now');
+  const reportIdInput = document.getElementById('id_ai_source_report_id');
+  const metaInput = document.getElementById('id_ai_metadata_json');
+  const btnConfirmSave = document.getElementById('btnConfirmAndSave');
+  const btnSaveStandard = document.getElementById('btnSaveStandard');
+
+  function getCsrfToken() {
+    const inp = document.querySelector('input[name="csrfmiddlewaretoken"]');
+    return inp ? inp.value : '';
+  }
+
+  function showBanner(msg, kind) {
+    if (!statusBanner) return;
+    statusBanner.className = 'mt-2 small alert py-1 px-2 mb-0 alert-' + (kind || 'info');
+    statusBanner.textContent = msg;
+  }
+
+  function openSplitViewer(url, isPdf, title) {
+    viewerCol.classList.remove('d-none');
+    formCol.classList.remove('col-12');
+    formCol.classList.add('col-lg-6');
+    if (titleEl && title) titleEl.textContent = title;
+    if (openNewTabEl && url) openNewTabEl.href = url;
+
+    if (!url) {
+      frameEl.classList.add('d-none');
+      imgEl.classList.add('d-none');
+      placeholderEl.classList.remove('d-none');
+      return;
+    }
+    placeholderEl.classList.add('d-none');
+    if (isPdf) {
+      imgEl.classList.add('d-none');
+      frameEl.src = url;
+      frameEl.classList.remove('d-none');
+    } else {
+      frameEl.classList.add('d-none');
+      imgEl.src = url;
+      imgEl.classList.remove('d-none');
+    }
+  }
+
+  function closeSplitViewer() {
+    viewerCol.classList.add('d-none');
+    formCol.classList.remove('col-lg-6');
+    formCol.classList.add('col-12');
+  }
+
+  if (btnCloseSplit) {
+    btnCloseSplit.addEventListener('click', closeSplitViewer);
+  }
+
+  if (btnToggleSource) {
+    btnToggleSource.addEventListener('click', function () {
+      const url = "{{ source_file_url|escapejs }}";
+      const isPdf = "{{ source_is_pdf|yesno:'1,0' }}" === "1";
+      openSplitViewer(url, isPdf, "Linked Source Report");
+    });
+  }
+
+  if (btnConfirmSave) {
+    btnConfirmSave.addEventListener('click', function () {
+      if (confirmInput) confirmInput.value = '1';
+    });
+  }
+  if (btnSaveStandard) {
+    btnSaveStandard.addEventListener('click', function () {
+      if (confirmInput && sourceInput && sourceInput.value === 'ai') {
+        confirmInput.value = '0';
+      }
+    });
+  }
+
+  function setFieldRespectingDraft(elId, proposedVal, label, conflicts) {
+    if (!proposedVal) return;
+    const el = document.getElementById(elId);
+    if (!el) return;
+    const current = (el.value || '').trim();
+    const isAutoDate = elId === dateFieldId && "{{ is_edit|yesno:'1,0' }}" === "0";
+    if (!current || isAutoDate) {
+      el.value = proposedVal;
+      el.classList.add('ai-populated-field');
+    } else if (current !== proposedVal.trim()) {
+      conflicts.push({ el: el, label: label, value: proposedVal });
+    }
+  }
+
+  function renderProposal(data) {
+    if (data.report_url) {
+      openSplitViewer(data.report_url, !!data.report_is_pdf, data.report_title || 'Uploaded Report');
+    }
+    if (!data.ok) {
+      showBanner(data.error || 'No AI data available yet.', data.blocked ? 'danger' : (data.processing ? 'info' : 'warning'));
+      if (structuredListEl) {
+        structuredListEl.innerHTML = '<div class="text-muted">' + (data.error || '') + '</div>';
+      }
+      return;
+    }
+
+    showBanner('AI extracted values populated in draft mode. Verify against original report on the left before saving.', 'success');
+
+    const conflicts = [];
+    const fields = data.fields || {};
+    if (fields.test_date) setFieldRespectingDraft('id_test_date', fields.test_date, 'Date', conflicts);
+    if (fields.imaging_date) setFieldRespectingDraft('id_imaging_date', fields.imaging_date, 'Imaging Date', conflicts);
+    if (fields.path_date) setFieldRespectingDraft('id_path_date', fields.path_date, 'Report Date', conflicts);
+    if (fields.lab_reference_no) setFieldRespectingDraft('id_lab_reference_no', fields.lab_reference_no, 'Lab Ref No', conflicts);
+    if (fields.site_of_biopsy) setFieldRespectingDraft('id_site_of_biopsy', fields.site_of_biopsy, 'Biopsy Site', conflicts);
+    if (fields.details) setFieldRespectingDraft('id_details', fields.details, 'Findings / Details', conflicts);
+    if (fields.impression) setFieldRespectingDraft('id_impression', fields.impression, 'Impression', conflicts);
+
+    if (sourceInput) sourceInput.value = 'ai';
+    if (confirmInput) confirmInput.value = '0';
+    if (reportIdInput && data.report_id) reportIdInput.value = String(data.report_id);
+    if (metaInput) {
+      metaInput.value = JSON.stringify({
+        ai_document_id: data.ai_document_id || '',
+        schema_code: data.schema_code || '',
+        source_report_title: data.report_title || '',
+        identity_status: data.identity_status || '',
+      });
+    }
+    if (btnConfirmSave) btnConfirmSave.classList.remove('d-none');
+    if (btnSaveStandard) {
+      btnSaveStandard.textContent = 'Save as AI Draft (AI)';
+    }
+
+    if (conflictBoxEl) {
+      if (conflicts.length) {
+        conflictBoxEl.classList.remove('d-none');
+        conflictBoxEl.innerHTML = '<strong>Existing entry preserved:</strong> AI also found text for <em>' +
+          conflicts.map(c => c.label).join(', ') +
+          '</em>. <button type="button" id="btnApplyAiConflicts" class="btn btn-xs btn-outline-dark py-0 px-1 ms-1" style="font-size:10px;">Append AI Text</button>';
+        const applyBtn = document.getElementById('btnApplyAiConflicts');
+        if (applyBtn) {
+          applyBtn.addEventListener('click', function () {
+            conflicts.forEach(function (c) {
+              c.el.value = (c.el.value ? c.el.value + '\n\n[AI Proposed]\n' : '') + c.value;
+              c.el.classList.add('ai-populated-field');
+            });
+            conflictBoxEl.classList.add('d-none');
+          });
+        }
+      } else {
+        conflictBoxEl.classList.add('d-none');
+      }
+    }
+
+    if (schemaBadgeEl && data.schema_code) {
+      schemaBadgeEl.textContent = data.schema_code;
+      schemaBadgeEl.classList.remove('d-none');
+    }
+
+    if (structuredListEl) {
+      const items = data.structured_items || [];
+      if (!items.length) {
+        structuredListEl.innerHTML = '<div class="text-muted">No structured items extracted.</div>';
+      } else {
+        structuredListEl.innerHTML = items.map(function (it) {
+          const warn = (it.flags && it.flags.length)
+            ? '<span class="badge bg-warning text-dark ms-1">' + it.flags.join(', ') + '</span>' : '';
+          const quote = it.quote
+            ? '<div class="text-muted fst-italic mt-1" style="font-size:10.5px;">Page ' + (it.page_number || '?') + ': “' +
+              String(it.quote).replace(/</g, '&lt;') + '”</div>' : '';
+          return '<div class="border rounded p-1 mb-1 bg-white">' +
+            '<div class="d-flex justify-content-between"><strong>' + String(it.label).replace(/</g, '&lt;') +
+            '</strong><span>' + String(it.value).replace(/</g, '&lt;') + warn + '</span></div>' + quote + '</div>';
+        }).join('');
+      }
+    }
+  }
+
+  async function fetchPopulate(reportId) {
+    showBanner('Retrieving structured AI extraction & original document...', 'info');
+    const url = reportId ? (populateUrl + '?report_id=' + encodeURIComponent(reportId)) : populateUrl;
+    try {
+      const resp = await fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+      const data = await resp.json();
+      renderProposal(data);
+    } catch (err) {
+      showBanner('AI document service unreachable. Manual investigation entry remains available.', 'warning');
+    }
+  }
+
+  if (btnPopulate) {
+    btnPopulate.addEventListener('click', function () {
+      const repId = selector ? selector.value : '';
+      fetchPopulate(repId);
+    });
+  }
+
+  if (directUpload) {
+    directUpload.addEventListener('change', async function () {
+      if (!directUpload.files || !directUpload.files.length) return;
+      const fd = new FormData();
+      fd.append('report_file', directUpload.files[0]);
+      showBanner('Uploading report & running AI extraction...', 'info');
+      try {
+        const resp = await fetch(uploadPopulateUrl, {
+          method: 'POST',
+          headers: { 'X-CSRFToken': getCsrfToken(), 'X-Requested-With': 'XMLHttpRequest' },
+          body: fd,
+        });
+        const data = await resp.json();
+        renderProposal(data);
+      } catch (err) {
+        showBanner('Upload error or AI service offline.', 'warning');
+      } finally {
+        directUpload.value = '';
+      }
+    });
+  }
+
+  {% if initial_report_id %}
+  fetchPopulate("{{ initial_report_id|escapejs }}");
+  {% endif %}
+});
+</script>
+{% endif %}

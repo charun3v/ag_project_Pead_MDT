@@ -168,7 +168,7 @@
               <tbody>
                 {% for inv in investigations %}
                 <tr>
-                  <td class="text-nowrap fw-semibold">{{ inv.date|date:"d-M-y"|default:"—" }}</td>
+                  <td class="text-nowrap fw-semibold">{% include 'mdt/partials/_provenance_badge.html' with inv=inv.obj %} {{ inv.date|date:"d-M-y"|default:"—" }}</td>
                   <td>
                     <span class="text-muted fw-semibold small me-1">
                       {{ inv.kind|capfirst }}

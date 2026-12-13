@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   
   <!-- Custom Compact Clinical & Access Workstation Theme CSS -->
-  <link rel="stylesheet" href="/static/css/compact_clinical.css?v=2.5.4">
+  <link rel="stylesheet" href="/static/css/compact_clinical.css?v=2.5.5">
   {% block extra_head %}{% endblock %}
   {% block extra_css %}{% endblock %}
 </head>
@@ -130,6 +130,15 @@
   <script src="/static/js/sortable.min.js"></script>
   <!-- Custom Compact Clinical JS -->
   <script src="/static/js/compact_clinical.js?v=2.4.0"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', function () {
+      if (window.bootstrap && bootstrap.Tooltip) {
+        document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(function (el) {
+          new bootstrap.Tooltip(el);
+        });
+      }
+    });
+  </script>
   {% block extra_js %}{% endblock %}
 </body>
 </html>

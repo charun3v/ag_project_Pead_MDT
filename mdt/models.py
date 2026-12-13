@@ -917,7 +917,132 @@ class MDTConsensusVersion(models.Model):
 # 5. Diagnostic Investigation Sub-Entities
 # ==========================================
 
-class BloodInvestigation(models.Model):
+class InvestigationProvenanceMixin(models.Model):
+    """Shared provenance & Human-in-the-Loop confirmation metadata for investigations."""
+
+    DATA_SOURCE_CHOICES = [
+        ('manual', 'Manual Entry (M)'),
+        ('ai', 'AI Generated (AI)'),
+        ('in_house', 'In-House Lab / HIS (IH)'),
+    ]
+
+    data_source = models.CharField(
+        max_length=20,
+        choices=DATA_SOURCE_CHOICES,
+        default='manual',
+        verbose_name="Data Provenance Source",
+    )
+    is_human_confirmed = models.BooleanField(
+        default=False,
+        verbose_name="Human Confirmed (HC)",
+    )
+    confirmed_by = models.CharField(
+        max_length=150,
+        blank=True,
+        default='',
+        verbose_name="Confirmed By",
+    )
+    confirmed_on = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name="Confirmed On",
+    )
+    source_report = models.ForeignKey(
+        'PatientReport',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='+',
+        verbose_name="Source Uploaded Report",
+    )
+    ai_metadata = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name="AI Provenance & Evidence Metadata",
+    )
+
+    class Meta:
+        abstract = True
+
+    @property
+    def provenance_badge(self):
+        """Return badge code (HC, AI, IH, M), variant class, and hover tooltip."""
+        meta = self.ai_metadata if isinstance(self.ai_metadata, dict) else {}
+        doc_title = meta.get('source_report_title') or (
+            self.source_report.title if getattr(self, 'source_report_id', None) else ''
+        )
+        model_label = meta.get('model_name') or meta.get('schema_code') or ''
+        entered_dt = (
+            timezone.localtime(self.entered_on).strftime("%d-%b-%Y %H:%M")
+            if self.entered_on
+            else ""
+        )
+
+        if self.is_human_confirmed:
+            conf_dt = (
+                timezone.localtime(self.confirmed_on).strftime("%d-%b-%Y %H:%M")
+                if self.confirmed_on
+                else entered_dt
+            )
+            who = self.confirmed_by or self.entered_by or "Clinician"
+            origin = (
+                "In-House Lab"
+                if self.data_source == 'in_house'
+                else ("AI-assisted" if self.data_source == 'ai' else "Clinician")
+            )
+            parts = [f"Human Confirmed ({origin}) by {who}"]
+            if conf_dt:
+                parts.append(f"on {conf_dt}")
+            if doc_title:
+                parts.append(f"• Source: {doc_title}")
+            return {
+                'code': 'HC',
+                'variant': 'hc',
+                'label': 'Human Confirmed',
+                'tooltip': " ".join(parts),
+            }
+
+        if self.data_source == 'ai':
+            parts = ["AI Generated (Pending Human Confirmation)"]
+            if model_label:
+                parts.append(f"via {model_label}")
+            if doc_title:
+                parts.append(f"from '{doc_title}'")
+            if entered_dt:
+                parts.append(f"on {entered_dt}")
+            parts.append("• Click Confirm to mark Human Confirmed (HC).")
+            return {
+                'code': 'AI',
+                'variant': 'ai',
+                'label': 'AI Generated',
+                'tooltip': " ".join(parts),
+            }
+
+        if self.data_source == 'in_house':
+            acc = meta.get('accession_no') or getattr(self, 'lab_reference_no', '') or ''
+            parts = ["In-House Lab / HIS Import"]
+            if acc:
+                parts.append(f"(Ref: {acc})")
+            if entered_dt:
+                parts.append(f"on {entered_dt}")
+            return {
+                'code': 'IH',
+                'variant': 'ih',
+                'label': 'In-House Lab / HIS',
+                'tooltip': " ".join(parts),
+            }
+
+        who = self.entered_by or "Clinician"
+        tip = f"Manually entered by {who}" + (f" on {entered_dt}" if entered_dt else "")
+        return {
+            'code': 'M',
+            'variant': 'm',
+            'label': 'Manual Entry',
+            'tooltip': tip,
+        }
+
+
+class BloodInvestigation(InvestigationProvenanceMixin, models.Model):
     clinical_details = models.ForeignKey(ClinicalDetails, on_delete=models.CASCADE, related_name='blood_tests')
     test_date = models.DateField(verbose_name="Test Date")
     specimen_type = models.ForeignKey(BloodSpecimenType, on_delete=models.PROTECT, verbose_name="Specimen / Test Type")
@@ -935,7 +1060,7 @@ class BloodInvestigation(models.Model):
         return f"Blood: {self.specimen_type} ({self.test_date})"
 
 
-class ImagingInvestigation(models.Model):
+class ImagingInvestigation(InvestigationProvenanceMixin, models.Model):
     clinical_details = models.ForeignKey(ClinicalDetails, on_delete=models.CASCADE, related_name='imaging_tests')
     imaging_date = models.DateField(verbose_name="Imaging Date")
     imaging_type = models.ForeignKey(ImagingType, on_delete=models.PROTECT, verbose_name="Modality")
@@ -954,7 +1079,7 @@ class ImagingInvestigation(models.Model):
         return f"Imaging: {self.imaging_type} - {self.site} ({self.imaging_date})"
 
 
-class PathologyInvestigation(models.Model):
+class PathologyInvestigation(InvestigationProvenanceMixin, models.Model):
     clinical_details = models.ForeignKey(ClinicalDetails, on_delete=models.CASCADE, related_name='pathology_tests')
     path_date = models.DateField(verbose_name="Report Date")
     lab_reference_no = models.CharField(max_length=100, blank=True, null=True, verbose_name="Biopsy / Lab Ref No")
@@ -974,7 +1099,7 @@ class PathologyInvestigation(models.Model):
         return f"Pathology: {self.specimen_type} ({self.path_date})"
 
 
-class MolecularInvestigation(models.Model):
+class MolecularInvestigation(InvestigationProvenanceMixin, models.Model):
     clinical_details = models.ForeignKey(ClinicalDetails, on_delete=models.CASCADE, related_name='molecular_tests')
     test_date = models.DateField(verbose_name="Test Date")
     test_type = models.ForeignKey(MolecularTestType, on_delete=models.PROTECT, verbose_name="Molecular Test Type")

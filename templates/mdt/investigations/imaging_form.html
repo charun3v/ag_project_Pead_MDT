@@ -32,8 +32,16 @@
   </div>
 
   <div class="access-subform-body p-3">
+    {% include 'mdt/investigations/_ai_split_panel.html' %}
+    <div class="row g-3" id="invSplitContainer">
+      {% include 'mdt/investigations/_ai_viewer_and_script.html' %}
+      <div id="invFormColumn" class="col-12">
     <form method="post" enctype="multipart/form-data">
       {% csrf_token %}
+      <input type="hidden" name="ai_data_source" id="id_ai_data_source" value="{{ instance.data_source|default:'manual' }}">
+      <input type="hidden" name="ai_confirm_now" id="id_ai_confirm_now" value="{% if instance and instance.is_human_confirmed %}1{% else %}0{% endif %}">
+      <input type="hidden" name="ai_source_report_id" id="id_ai_source_report_id" value="{{ instance.source_report_id|default:'' }}">
+      <input type="hidden" name="ai_metadata_json" id="id_ai_metadata_json" value="">
 
       <!-- Section 1: Study Metadata -->
       <fieldset style="border: 1px solid #bfae95; padding: 12px 14px; margin-bottom: 14px; background: #faf5ed; border-radius: 4px;">
@@ -99,15 +107,10 @@
       </fieldset>
 
       <!-- Action Buttons -->
-      <div class="d-flex align-items-center gap-2 p-2 rounded" style="background: #e6dac8; border: 1px solid #bfae95;">
-        <button type="submit" class="btn-access btn-primary-action px-3 py-1">
-          💾 {% if is_edit %}Update Imaging Study{% else %}Save Imaging Study{% endif %}
-        </button>
-        <a href="{% url 'investigations_hub' clinical.clinical_id %}?tab=imaging" class="btn-access">
-          ✖️ Cancel / Back to Hub
-        </a>
-      </div>
+      {% include 'mdt/investigations/_ai_form_actions.html' with save_label='Imaging Study' %}
     </form>
+      </div>
+    </div>
   </div>
 </div>
 {% endblock %}

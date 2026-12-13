@@ -1,0 +1,26 @@
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 p-2 rounded" style="background: #e6dac8; border: 1px solid #bfae95;">
+  <div class="d-flex flex-wrap align-items-center gap-2">
+    <button type="submit" id="btnSaveStandard" class="btn-access btn-primary-action px-3 py-1">
+      💾 {% if is_edit %}Update {{ save_label }}{% else %}Save {{ save_label }}{% endif %}
+    </button>
+
+    {% if can_confirm_ai %}
+    <button type="submit"
+            id="btnConfirmAndSave"
+            class="btn btn-success btn-sm fw-bold px-3 py-1 {% if not instance or instance.data_source != 'ai' or instance.is_human_confirmed %}d-none{% endif %}">
+      ✓ Confirm &amp; Save (HC)
+    </button>
+    {% endif %}
+
+    <a href="{% url 'investigations_hub' clinical.clinical_id %}?tab={{ modality }}" class="btn-access">
+      ✖️ Cancel / Back to Hub
+    </a>
+  </div>
+
+  {% if instance %}
+  <div class="d-flex align-items-center gap-2 small">
+    <span>Current Tag:</span>
+    {% include 'mdt/partials/_provenance_badge.html' with inv=instance %}
+  </div>
+  {% endif %}
+</div>

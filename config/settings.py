@@ -155,3 +155,14 @@ if os.environ.get('DJANGO_HTTPS', 'False').lower() in ('1', 'true', 'yes'):
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
     SECURE_HSTS_SECONDS = 31536000
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+
+# Optional AI Clinical Document Intelligence Service (AI-CDIS) integration.
+# When AI_CDIS_ENABLED=False (or unreachable), Pead MDT operates 100% standalone.
+AI_CDIS_ENABLED = os.environ.get('AI_CDIS_ENABLED', 'False').lower() in ('1', 'true', 'yes')
+AI_CDIS_BASE_URL = os.environ.get('AI_CDIS_BASE_URL', 'http://127.0.0.1:8001').rstrip('/')
+AI_CDIS_APP_ID = os.environ.get('AI_CDIS_APP_ID', 'pead-mdt')
+AI_CDIS_SECRET = os.environ.get('AI_CDIS_SECRET', '')
+AI_CDIS_JWT_ISSUER = os.environ.get('AI_CDIS_JWT_ISSUER', 'ai-cdis.local')
+AI_CDIS_JWT_AUDIENCE = os.environ.get('AI_CDIS_JWT_AUDIENCE', 'hospital-apps')
+AI_CDIS_TIMEOUT_SECONDS = float(os.environ.get('AI_CDIS_TIMEOUT_SECONDS', '4.0'))
+AI_CDIS_CIRCUIT_BREAKER_SECONDS = int(os.environ.get('AI_CDIS_CIRCUIT_BREAKER_SECONDS', '30'))
