@@ -374,14 +374,15 @@ def dashboard(request):
     today = timezone.localdate()
     ten_days_later = today + timedelta(days=10)
 
-    # 1. Upcoming MDTs (next 10 days, non-deleted)
+    # 1. Upcoming MDTs (next 10 days, non-deleted, not yet approved in MDT Consensus)
     upcoming_mdts = ClinicalDetails.objects.filter(
         soft_deleted=False,
         patient__soft_deleted=False,
         date_mdt_planned__gte=today,
         date_mdt_planned__lte=ten_days_later,
-        status__in=['Scheduled', 'Approved']
-    ).select_related('patient').order_by('date_mdt_planned')
+    ).exclude(
+        consensus__status='Approved'
+    ).select_related('patient', 'consensus', 'discussion_purpose').order_by('date_mdt_planned', 'clinical_id')
 
     # 2. Recent Conducted MDTs (Approved consensus, top 10, non-deleted)
     recent_mdts = MDTConsensus.objects.filter(
@@ -391,12 +392,23 @@ def dashboard(request):
     ).select_related('clinical_details', 'clinical_details__patient').order_by('-date_mdt_conducted')[:10]
 
     # Metrics
+    pending_mdt_count = ClinicalDetails.objects.filter(
+        soft_deleted=False,
+        patient__soft_deleted=False,
+    ).filter(
+        Q(consensus__status='Draft')
+        | Q(consensus__isnull=True, date_mdt_planned__isnull=False)
+        | Q(consensus__isnull=True, status='Scheduled')
+    ).exclude(
+        consensus__status='Approved'
+    ).distinct().count()
+
     stats = {
         'total_patients': Patient.objects.filter(soft_deleted=False).count(),
         'upcoming_count': upcoming_mdts.count(),
         'recent_count': recent_mdts.count(),
         'draft_clinicals': ClinicalDetails.objects.filter(soft_deleted=False, patient__soft_deleted=False, status='Draft').count(),
-        'pending_mdt': MDTConsensus.objects.filter(status='Draft', clinical_details__soft_deleted=False, clinical_details__patient__soft_deleted=False).count(),
+        'pending_mdt': pending_mdt_count,
     }
 
     context = {
@@ -1118,6 +1130,47 @@ def mdt_schedule_settings_view(request):
 # Clinical Presentation / Details
 # ==========================================
 
+def _ensure_mdt_consensus_stub(clinical, user, clinical_status='Scheduled'):
+    """
+    Ensures the clinical episode has a Planned MDT Date, MDT ID, active status,
+    and an associated MDTConsensus record ready for MDT Discussion.
+    Returns (consensus, created).
+    """
+    with transaction.atomic():
+        if not clinical.date_mdt_planned:
+            clinical.date_mdt_planned = get_next_mdt_date()
+        new_mdt_id = clinical.mdt_id or generate_next_mdt_id()
+        clinical.mdt_id = new_mdt_id
+        if clinical_status == 'Approved':
+            clinical.status = 'Approved'
+        elif clinical.status not in ['Scheduled', 'Approved']:
+            clinical.status = 'Scheduled'
+        if not clinical.approved_by:
+            clinical.approved_by = user.username
+            clinical.approved_on = timezone.now()
+        clinical.save()
+
+        consensus, created = MDTConsensus.objects.get_or_create(
+            clinical_details=clinical,
+            defaults={
+                'mdt_id': new_mdt_id,
+                'date_mdt_conducted': clinical.date_mdt_planned or timezone.localdate(),
+                'status': 'Draft',
+                'entered_by': user.username,
+            }
+        )
+        update_fields = []
+        if new_mdt_id and not consensus.mdt_id:
+            consensus.mdt_id = new_mdt_id
+            update_fields.append('mdt_id')
+        if clinical.date_mdt_planned and not consensus.is_approved and consensus.date_mdt_conducted != clinical.date_mdt_planned:
+            consensus.date_mdt_conducted = clinical.date_mdt_planned
+            update_fields.append('date_mdt_conducted')
+        if update_fields:
+            consensus.save(update_fields=update_fields)
+    return consensus, created
+
+
 @login_required
 def clinical_create(request, mr_no):
     if not can_edit_clinical(request.user):
@@ -1127,32 +1180,60 @@ def clinical_create(request, mr_no):
     last_height_info = patient.get_latest_height_record()
 
     if request.method == 'POST':
+        action = request.POST.get('action') or 'save_draft'
         form = ClinicalDetailsForm(request.POST)
         if form.is_valid():
-            clinical = form.save(commit=False)
-            clinical.patient = patient
-            clinical.status = 'Draft'
-            clinical.entered_by = request.user.username
-            clinical.save()
+            with transaction.atomic():
+                clinical = form.save(commit=False)
+                clinical.patient = patient
+                clinical.status = 'Draft'
+                clinical.entered_by = request.user.username
+                clinical.save()
 
-            photo_count, photo_errs = _save_clinical_photos(request, clinical)
-            for err in photo_errs:
-                messages.warning(request, err)
+                photo_count, photo_errs = _save_clinical_photos(request, clinical)
+                for err in photo_errs:
+                    messages.warning(request, err)
 
-            if clinical.diagnosis or clinical.disease_category:
-                cascade_diagnosis(
-                    patient.mr_no, clinical.diagnosis, request.user,
-                    disease_category=clinical.disease_category,
-                    secondary_diagnoses=clinical.secondary_diagnoses,
-                    clinical=clinical,
-                )
+                if clinical.diagnosis or clinical.disease_category:
+                    cascade_diagnosis(
+                        patient.mr_no, clinical.diagnosis, request.user,
+                        disease_category=clinical.disease_category,
+                        secondary_diagnoses=clinical.secondary_diagnoses,
+                        clinical=clinical,
+                    )
 
-            write_audit_log(request.user, "SAVE_CLINICAL", "tblClinicalDetails", patient.mr_no, f"ClinicalID: {clinical.clinical_id}")
-            msg = f"Clinical Presentation #{clinical.clinical_id} saved as Draft."
-            if photo_count:
-                msg += f" {photo_count} clinical photo(s) attached."
-            messages.success(request, msg)
-            return redirect('clinical_edit', clinical_id=clinical.clinical_id)
+                if action == 'start_mdt':
+                    if not can_edit_consensus(request.user):
+                        messages.error(request, "Permission denied: your role cannot start an MDT discussion.")
+                        return redirect('clinical_edit', clinical_id=clinical.clinical_id)
+                    consensus, _ = _ensure_mdt_consensus_stub(clinical, request.user)
+                    write_audit_log(
+                        request.user, "START_MDT", "tblClinicalDetails", patient.mr_no,
+                        f"Created ClinicalID: {clinical.clinical_id} and started MDT {clinical.mdt_id}"
+                    )
+                    return redirect('consensus_edit', consensus_id=consensus.consensus_id)
+
+                if action == 'schedule_mdt':
+                    if not clinical.date_mdt_planned:
+                        messages.error(request, "Please enter a Planned MDT Date before scheduling.")
+                        return redirect('clinical_edit', clinical_id=clinical.clinical_id)
+                    _ensure_mdt_consensus_stub(clinical, request.user)
+                    write_audit_log(
+                        request.user, "SCHEDULE_MDT", "tblClinicalDetails", patient.mr_no,
+                        f"ClinicalID: {clinical.clinical_id} | MDTID generated: {clinical.mdt_id}"
+                    )
+                    messages.success(
+                        request,
+                        f"MDT successfully scheduled for {clinical.date_mdt_planned.strftime('%d-%b-%Y')}! MDT ID: {clinical.mdt_id}."
+                    )
+                    return redirect('clinical_edit', clinical_id=clinical.clinical_id)
+
+                write_audit_log(request.user, "SAVE_CLINICAL", "tblClinicalDetails", patient.mr_no, f"ClinicalID: {clinical.clinical_id}")
+                msg = f"Clinical Presentation #{clinical.clinical_id} saved as Draft."
+                if photo_count:
+                    msg += f" {photo_count} clinical photo(s) attached."
+                messages.success(request, msg)
+                return redirect('clinical_edit', clinical_id=clinical.clinical_id)
     else:
         initial_purpose = DiscussionPurpose.objects.filter(is_active=True).first()
         primary_diag = patient.get_primary_diagnosis()
@@ -1204,34 +1285,62 @@ def clinical_create_followup(request, mr_no, prev_clinical_id):
     last_height_info = patient.get_latest_height_record()
 
     if request.method == 'POST':
+        action = request.POST.get('action') or 'save_draft'
         form = ClinicalDetailsForm(request.POST)
         if form.is_valid():
-            clinical = form.save(commit=False)
-            clinical.patient = patient
-            clinical.status = 'Draft'
-            clinical.entered_by = request.user.username
-            clinical.save()
+            with transaction.atomic():
+                clinical = form.save(commit=False)
+                clinical.patient = patient
+                clinical.status = 'Draft'
+                clinical.entered_by = request.user.username
+                clinical.save()
 
-            photo_count, photo_errs = _save_clinical_photos(request, clinical)
-            for err in photo_errs:
-                messages.warning(request, err)
+                photo_count, photo_errs = _save_clinical_photos(request, clinical)
+                for err in photo_errs:
+                    messages.warning(request, err)
 
-            cascade_diagnosis(
-                patient.mr_no, clinical.diagnosis, request.user,
-                disease_category=clinical.disease_category,
-                secondary_diagnoses=clinical.secondary_diagnoses,
-                clinical=clinical,
-            )
+                cascade_diagnosis(
+                    patient.mr_no, clinical.diagnosis, request.user,
+                    disease_category=clinical.disease_category,
+                    secondary_diagnoses=clinical.secondary_diagnoses,
+                    clinical=clinical,
+                )
 
-            write_audit_log(
-                request.user, "SAVE_FOLLOWUP_CLINICAL", "tblClinicalDetails",
-                patient.mr_no, f"Created Follow-up ClinicalID #{clinical.clinical_id} from prev #{prev_clinical_id}"
-            )
-            msg = f"Follow-up Clinical Presentation #{clinical.clinical_id} saved as Draft."
-            if photo_count:
-                msg += f" {photo_count} clinical photo(s) attached."
-            messages.success(request, msg)
-            return redirect('clinical_edit', clinical_id=clinical.clinical_id)
+                if action == 'start_mdt':
+                    if not can_edit_consensus(request.user):
+                        messages.error(request, "Permission denied: your role cannot start an MDT discussion.")
+                        return redirect('clinical_edit', clinical_id=clinical.clinical_id)
+                    consensus, _ = _ensure_mdt_consensus_stub(clinical, request.user)
+                    write_audit_log(
+                        request.user, "START_MDT", "tblClinicalDetails", patient.mr_no,
+                        f"Created Follow-up ClinicalID #{clinical.clinical_id} and started MDT {clinical.mdt_id}"
+                    )
+                    return redirect('consensus_edit', consensus_id=consensus.consensus_id)
+
+                if action == 'schedule_mdt':
+                    if not clinical.date_mdt_planned:
+                        messages.error(request, "Please enter a Planned MDT Date before scheduling.")
+                        return redirect('clinical_edit', clinical_id=clinical.clinical_id)
+                    _ensure_mdt_consensus_stub(clinical, request.user)
+                    write_audit_log(
+                        request.user, "SCHEDULE_MDT", "tblClinicalDetails", patient.mr_no,
+                        f"Created Follow-up ClinicalID #{clinical.clinical_id} | MDTID generated: {clinical.mdt_id}"
+                    )
+                    messages.success(
+                        request,
+                        f"Follow-up MDT successfully scheduled for {clinical.date_mdt_planned.strftime('%d-%b-%Y')}! MDT ID: {clinical.mdt_id}."
+                    )
+                    return redirect('clinical_edit', clinical_id=clinical.clinical_id)
+
+                write_audit_log(
+                    request.user, "SAVE_FOLLOWUP_CLINICAL", "tblClinicalDetails",
+                    patient.mr_no, f"Created Follow-up ClinicalID #{clinical.clinical_id} from prev #{prev_clinical_id}"
+                )
+                msg = f"Follow-up Clinical Presentation #{clinical.clinical_id} saved as Draft."
+                if photo_count:
+                    msg += f" {photo_count} clinical photo(s) attached."
+                messages.success(request, msg)
+                return redirect('clinical_edit', clinical_id=clinical.clinical_id)
     else:
         primary_diag = patient.get_primary_diagnosis()
         initial = {
@@ -1329,7 +1438,20 @@ def clinical_edit(request, clinical_id):
                 messages.error(request, str(ve))
             return redirect('clinical_edit', clinical_id=clinical.clinical_id)
 
-        # 2. Block modifications if past configured lock_time and user is non-admin
+        # 2. Direct jump to Start MDT Discussion when case is already locked (without altering locked clinical fields)
+        elif action == 'start_mdt' and not is_editable:
+            if not can_edit_consensus(request.user):
+                messages.error(request, "Permission denied: your role cannot start an MDT discussion.")
+                return redirect('clinical_edit', clinical_id=clinical.clinical_id)
+            consensus, created = _ensure_mdt_consensus_stub(clinical, request.user)
+            if created:
+                write_audit_log(
+                    request.user, "START_MDT", "tblClinicalDetails", patient.mr_no,
+                    f"Started MDT Discussion (ClinicalID: {clinical.clinical_id}, MDTID: {clinical.mdt_id})"
+                )
+            return redirect('consensus_edit', consensus_id=consensus.consensus_id)
+
+        # 3. Block modifications if past configured lock_time and user is non-admin
         elif not is_editable:
             messages.error(
                 request,
@@ -1338,7 +1460,7 @@ def clinical_edit(request, clinical_id):
             )
             return redirect('clinical_edit', clinical_id=clinical.clinical_id)
 
-        # 3. Save Draft
+        # 4. Save Draft
         elif action == 'save_draft':
             if form.is_valid():
                 c = form.save(commit=False)
@@ -1366,7 +1488,44 @@ def clinical_edit(request, clinical_id):
                     for err in errs:
                         messages.error(request, f"{field}: {err}")
 
-        # 4. Schedule MDT / Approve
+        # 5. Start MDT Discussion (save clinical edits, ensure MDT ID & Consensus, go straight to consensus_edit)
+        elif action == 'start_mdt':
+            if not can_edit_consensus(request.user):
+                messages.error(request, "Permission denied: your role cannot start an MDT discussion.")
+                return redirect('clinical_edit', clinical_id=clinical.clinical_id)
+
+            if form.is_valid():
+                with transaction.atomic():
+                    c = form.save(commit=False)
+                    if not c.date_mdt_planned:
+                        c.date_mdt_planned = get_next_mdt_date()
+                    c.save()
+                    _photo_count, photo_errs = _save_clinical_photos(request, c)
+                    for err in photo_errs:
+                        messages.warning(request, err)
+
+                    consensus, created = _ensure_mdt_consensus_stub(c, request.user)
+
+                    if c.diagnosis or c.disease_category:
+                        cascade_diagnosis(
+                            patient.mr_no, c.diagnosis, request.user,
+                            disease_category=c.disease_category,
+                            secondary_diagnoses=c.secondary_diagnoses,
+                            clinical=c,
+                        )
+
+                    if created or c.status == 'Scheduled':
+                        write_audit_log(
+                            request.user, "START_MDT", "tblClinicalDetails", patient.mr_no,
+                            f"Started MDT Discussion (ClinicalID: {c.clinical_id}, MDTID: {c.mdt_id})"
+                        )
+                    return redirect('consensus_edit', consensus_id=consensus.consensus_id)
+            else:
+                for field, errs in form.errors.items():
+                    for err in errs:
+                        messages.error(request, f"{field}: {err}")
+
+        # 6. Schedule MDT / Approve
         elif action in ['schedule_mdt', 'approve']:
             if action == 'approve' and not can_approve_consensus(request.user):
                 messages.error(request, "Permission denied: only Consultants, SubAdmins, or Administrators can approve.")
@@ -1379,28 +1538,13 @@ def clinical_edit(request, clinical_id):
                         messages.error(request, "Please enter a Planned MDT Date before scheduling.")
                         return redirect('clinical_edit', clinical_id=clinical.clinical_id)
 
-                    new_mdt_id = c.mdt_id or generate_next_mdt_id()
-                    c.mdt_id = new_mdt_id
-                    c.status = 'Scheduled' if action == 'schedule_mdt' else 'Approved'
-                    c.approved_by = request.user.username
-                    c.approved_on = timezone.now()
                     c.save()
                     _photo_count, photo_errs = _save_clinical_photos(request, c)
                     for err in photo_errs:
                         messages.warning(request, err)
 
-                    consensus, _ = MDTConsensus.objects.get_or_create(
-                        clinical_details=c,
-                        defaults={
-                            'mdt_id': new_mdt_id,
-                            'date_mdt_conducted': c.date_mdt_planned or timezone.localdate(),
-                            'status': 'Draft',
-                            'entered_by': request.user.username,
-                        }
-                    )
-                    if consensus and c.date_mdt_planned:
-                        consensus.date_mdt_conducted = c.date_mdt_planned
-                        consensus.save()
+                    target_status = 'Scheduled' if action == 'schedule_mdt' else 'Approved'
+                    _ensure_mdt_consensus_stub(c, request.user, clinical_status=target_status)
 
                     if c.diagnosis or c.disease_category:
                         cascade_diagnosis(
@@ -1411,10 +1555,10 @@ def clinical_edit(request, clinical_id):
                         )
 
                     action_name = "SCHEDULE_MDT" if action == 'schedule_mdt' else "APPROVE_CLINICAL"
-                    write_audit_log(request.user, action_name, "tblClinicalDetails", patient.mr_no, f"MDTID generated: {new_mdt_id}")
+                    write_audit_log(request.user, action_name, "tblClinicalDetails", patient.mr_no, f"MDTID generated: {c.mdt_id}")
                     messages.success(
                         request,
-                        f"MDT successfully scheduled for {c.date_mdt_planned.strftime('%d-%b-%Y')}! MDT ID: {new_mdt_id}. "
+                        f"MDT successfully scheduled for {c.date_mdt_planned.strftime('%d-%b-%Y')}! MDT ID: {c.mdt_id}. "
                         f"Clinical details remain editable until {lock_info['lock_time_str']} hrs on {c.date_mdt_planned.strftime('%d-%b-%Y')}."
                     )
                     return redirect('clinical_edit', clinical_id=clinical.clinical_id)
@@ -1469,6 +1613,32 @@ def clinical_edit(request, clinical_id):
         'default_planned_date': get_next_mdt_date().strftime('%Y-%m-%d'),
     }
     return render(request, 'mdt/clinical_form.html', context)
+
+
+@login_required
+def start_mdt_view(request, clinical_id):
+    """
+    Starts an MDT discussion directly for a clinical episode (creating an MDTConsensus stub
+    and MDT ID if missing) and redirects straight to the MDT Consensus Discussion page.
+    """
+    clinical = get_object_or_404(
+        ClinicalDetails.objects.select_related('patient', 'consensus'),
+        clinical_id=clinical_id, soft_deleted=False, patient__soft_deleted=False
+    )
+    if not can_edit_consensus(request.user):
+        existing_consensus = getattr(clinical, 'consensus', None)
+        if existing_consensus and can_view_clinical(request.user):
+            return redirect('consensus_edit', consensus_id=existing_consensus.consensus_id)
+        messages.error(request, "Permission denied: your role cannot start an MDT discussion.")
+        return redirect('mdt_by_date')
+
+    consensus, created = _ensure_mdt_consensus_stub(clinical, request.user)
+    if created:
+        write_audit_log(
+            request.user, "START_MDT", "tblClinicalDetails", clinical.patient.mr_no,
+            f"Started MDT Discussion (ClinicalID: {clinical.clinical_id}, MDTID: {clinical.mdt_id})"
+        )
+    return redirect('consensus_edit', consensus_id=consensus.consensus_id)
 
 
 @login_required

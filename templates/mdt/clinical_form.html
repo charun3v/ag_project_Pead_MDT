@@ -38,6 +38,21 @@
           <i class="bi bi-printer me-1"></i> Print Summary <span class="kbd-shortcut">Alt+P</span>
         </a>
       {% endif %}
+      {% if clinical.consensus %}
+        <a href="{% url 'consensus_edit' clinical.consensus.consensus_id %}" class="btn btn-success btn-sm py-0 px-2 fw-bold shadow-sm" title="Go to MDT Discussion">
+          <i class="bi bi-play-circle-fill me-1"></i> MDT Discussion
+        </a>
+      {% elif role_perms.can_edit_consensus %}
+        {% if is_new or is_editable %}
+          <button type="submit" form="clinicalForm" name="action" value="start_mdt" class="btn btn-success btn-sm py-0 px-2 fw-bold shadow-sm" title="Save Clinical Details &amp; Start MDT Discussion">
+            <i class="bi bi-play-circle-fill me-1"></i> Start MDT
+          </button>
+        {% elif clinical.clinical_id %}
+          <a href="{% url 'start_mdt' clinical.clinical_id %}" class="btn btn-success btn-sm py-0 px-2 fw-bold shadow-sm" title="Start MDT Discussion">
+            <i class="bi bi-play-circle-fill me-1"></i> Start MDT
+          </a>
+        {% endif %}
+      {% endif %}
       <a href="{% url 'patient_search' %}?q={{ patient.mr_no }}" class="btn btn-outline-light btn-sm py-0 px-2 btn-back-patient" title="Back to Patient (Shortcut: Alt+B)">
         <i class="bi bi-arrow-left me-1"></i> Patient <span class="kbd-shortcut">Alt+B</span>
       </a>
@@ -308,6 +323,21 @@
             <button type="button" class="btn btn-outline-secondary btn-sm px-3" disabled title="{% if clinical.is_finalized %}MDT is finalized and locked{% else %}Clinical data is locked after 17:00 on {{ clinical.date_mdt_planned|date:'d-M-Y' }}{% endif %}">
               <i class="bi bi-lock-fill me-1"></i> Save Draft (Locked)
             </button>
+          {% endif %}
+          {% if clinical.consensus %}
+            <a href="{% url 'consensus_edit' clinical.consensus.consensus_id %}" class="btn btn-success btn-sm px-3 fw-bold shadow-sm" title="Open MDT Consensus Discussion">
+              <i class="bi bi-play-circle-fill me-1"></i> MDT Discussion
+            </a>
+          {% elif role_perms.can_edit_consensus %}
+            {% if is_new or is_editable %}
+              <button type="submit" name="action" value="start_mdt" class="btn btn-success btn-sm px-3 fw-bold shadow-sm" title="Save &amp; Start MDT Discussion">
+                <i class="bi bi-play-circle-fill me-1"></i> Start MDT
+              </button>
+            {% elif clinical.clinical_id %}
+              <a href="{% url 'start_mdt' clinical.clinical_id %}" class="btn btn-success btn-sm px-3 fw-bold shadow-sm" title="Start MDT Discussion">
+                <i class="bi bi-play-circle-fill me-1"></i> Start MDT
+              </a>
+            {% endif %}
           {% endif %}
         </div>
       </div>
@@ -886,7 +916,7 @@
   </div>
 
   <!-- 3. Bottom Section: MDT Discussion Purpose, Specific Questions & Scheduling (Below Investigations Hub) -->
-  <div class="card card-clinical mt-2 mb-2 shadow-sm" style="border: 2.5px solid #0d3b66 !important; border-radius: 6px;">
+  <div id="scheduleMdtCard" class="card card-clinical mt-2 mb-2 shadow-sm" style="border: 2.5px solid #0d3b66 !important; border-radius: 6px;">
     <div class="card-header py-1 d-flex justify-content-between align-items-center" style="background-color: #d8cebc; border-bottom: 2px solid #0d3b66;">
       <strong style="color: #0d3b66; font-size: 0.9rem;"><i class="bi bi-chat-square-dots text-primary me-1"></i> MDT Purpose, Clinical Questions & Scheduling</strong>
       <small class="text-dark fw-semibold">Multidisciplinary Review Planning</small>
@@ -982,6 +1012,16 @@
             <a href="{% url 'live_presentation' clinical.consensus.consensus_id %}" class="btn btn-info btn-sm px-2 text-white fw-semibold">
               <i class="bi bi-tv me-1"></i> Live Presentation
             </a>
+          {% elif role_perms.can_edit_consensus %}
+            {% if is_new or is_editable %}
+              <button type="submit" name="action" value="start_mdt" class="btn btn-success btn-sm px-3 fw-bold shadow-sm">
+                <i class="bi bi-play-circle-fill me-1"></i> Start MDT
+              </button>
+            {% elif clinical.clinical_id %}
+              <a href="{% url 'start_mdt' clinical.clinical_id %}" class="btn btn-success btn-sm px-3 fw-bold shadow-sm">
+                <i class="bi bi-play-circle-fill me-1"></i> Start MDT
+              </a>
+            {% endif %}
           {% endif %}
         </div>
       </div>

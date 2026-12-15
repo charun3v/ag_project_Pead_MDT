@@ -31,6 +31,7 @@ urlpatterns = [
     path('clinical/new/<str:mr_no>/', views.clinical_create, name='clinical_create'),
     path('clinical/followup/<str:mr_no>/<int:prev_clinical_id>/', views.clinical_create_followup, name='clinical_create_followup'),
     path('clinical/<int:clinical_id>/', views.clinical_edit, name='clinical_edit'),
+    path('clinical/<int:clinical_id>/start-mdt/', views.start_mdt_view, name='start_mdt'),
     path('clinical/<int:clinical_id>/reschedule/', views.clinical_reschedule, name='clinical_reschedule'),
     path('clinical/<int:clinical_id>/delete/', views.clinical_delete_view, name='clinical_delete'),
     path('clinical/<int:clinical_id>/inv/add/<str:inv_type>/', views.investigation_add, name='investigation_add'),

@@ -2022,3 +2022,114 @@ class PeadMDTUploadAndPhotoTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, 'Discharge Summary')
         self.assertContains(resp, 'Uploaded Report Categories')
+
+
+class DashboardAndStartMDTTests(TestCase):
+    def setUp(self):
+        self.consultant = User.objects.create_user(username='dash_consult', password='StrongUser#2026!')
+        UserProfile.objects.create(user=self.consultant, role='Consultant', full_name='Dr. Dash Consult')
+
+        self.frontdesk = User.objects.create_user(username='dash_fd', password='StrongUser#2026!')
+        UserProfile.objects.create(user=self.frontdesk, role='Front Desk', full_name='Front Desk Staff')
+
+        self.purpose = DiscussionPurpose.objects.create(name='Care Plan Discussion', display_order=1)
+        self.patient = Patient.objects.create(
+            mr_no='MR_DASH_01',
+            name='Dashboard Test Child',
+            sex='M',
+            date_of_birth=date.today() - timedelta(days=1000),
+            diagnosis='Ewing Sarcoma',
+            entered_by='dash_consult'
+        )
+        self.client = Client()
+        self.client.login(username='dash_consult', password='StrongUser#2026!')
+
+    def test_planned_case_without_consensus_visible_on_mdt_by_date_and_dashboard(self):
+        planned = date.today() + timedelta(days=2)
+        # Saved Draft with a planned MDT date (matches how clinical_create saves before Schedule MDT)
+        clin = ClinicalDetails.objects.create(
+            patient=self.patient,
+            diagnosis='Ewing Sarcoma',
+            discussion_purpose=self.purpose,
+            date_mdt_planned=planned,
+            status='Draft',
+            entered_by='dash_consult',
+        )
+
+        # Must appear on Dashboard Upcoming MDTs + counts + Start MDT link
+        resp_dash = self.client.get(reverse('dashboard'))
+        self.assertEqual(resp_dash.status_code, 200)
+        self.assertEqual(resp_dash.context['stats']['upcoming_count'], 1)
+        self.assertEqual(resp_dash.context['stats']['pending_mdt'], 1)
+        self.assertContains(resp_dash, 'MR_DASH_01')
+        self.assertContains(resp_dash, reverse('start_mdt', args=[clin.clinical_id]))
+
+        # Must also appear on MDT by Date with direct Start MDT link (NOT clinical_edit#scheduleMdtCard)
+        week_start = planned - timedelta(days=planned.weekday())
+        week_end = week_start + timedelta(days=5)
+        resp_by_date = self.client.get(
+            f"{reverse('mdt_by_date')}?from_date={week_start:%Y-%m-%d}&to_date={week_end:%Y-%m-%d}"
+        )
+        self.assertEqual(resp_by_date.status_code, 200)
+        self.assertContains(resp_by_date, 'MR_DASH_01')
+        self.assertContains(resp_by_date, reverse('start_mdt', args=[clin.clinical_id]))
+        self.assertNotContains(resp_by_date, '#scheduleMdtCard')
+
+    def test_start_mdt_view_and_clinical_page_button(self):
+        planned = date.today() + timedelta(days=3)
+        clin = ClinicalDetails.objects.create(
+            patient=self.patient,
+            diagnosis='Osteosarcoma',
+            discussion_purpose=self.purpose,
+            date_mdt_planned=planned,
+            status='Scheduled',
+            entered_by='dash_consult',
+        )
+
+        # Clinical page shows Start MDT button before consensus exists
+        resp_form = self.client.get(reverse('clinical_edit', args=[clin.clinical_id]))
+        self.assertEqual(resp_form.status_code, 200)
+        self.assertContains(resp_form, 'Start MDT')
+
+        # Front Desk cannot start MDT discussion
+        fd_client = Client()
+        fd_client.login(username='dash_fd', password='StrongUser#2026!')
+        resp_fd = fd_client.get(reverse('start_mdt', args=[clin.clinical_id]))
+        self.assertEqual(resp_fd.status_code, 302)
+        self.assertFalse(MDTConsensus.objects.filter(clinical_details=clin).exists())
+
+        # Consultant clicking Start MDT creates MDT ID + MDTConsensus and redirects to consensus_edit
+        resp_start = self.client.get(reverse('start_mdt', args=[clin.clinical_id]))
+        clin.refresh_from_db()
+        consensus = MDTConsensus.objects.get(clinical_details=clin)
+        self.assertIsNotNone(clin.mdt_id)
+        self.assertRedirects(resp_start, reverse('consensus_edit', args=[consensus.consensus_id]))
+
+    def test_clinical_form_submit_start_mdt_creates_consensus_and_redirects(self):
+        planned = (date.today() + timedelta(days=4)).strftime('%Y-%m-%d')
+        resp_create = self.client.post(reverse('clinical_create', args=[self.patient.mr_no]), {
+            'action': 'start_mdt',
+            'diagnosis': 'Wilms Tumor Stage II',
+            'height': '105.0',
+            'weight': '17.0',
+            'discussion_purpose': str(self.purpose.purpose_id),
+            'date_mdt_planned': planned,
+            'mdt_discussion_for': 'Adjuvant chemotherapy plan',
+        })
+        clin = ClinicalDetails.objects.filter(patient=self.patient, diagnosis='Wilms Tumor Stage II').first()
+        self.assertIsNotNone(clin)
+        self.assertEqual(clin.status, 'Scheduled')
+        self.assertIsNotNone(clin.mdt_id)
+        consensus = MDTConsensus.objects.get(clinical_details=clin)
+        self.assertRedirects(resp_create, reverse('consensus_edit', args=[consensus.consensus_id]))
+
+        # Approved consensus should drop out of Upcoming & Pending counters and move to Recent Conducted
+        consensus.status = 'Approved'
+        consensus.save()
+        clin.status = 'Approved'
+        clin.save()
+        resp_dash = self.client.get(reverse('dashboard'))
+        self.assertEqual(resp_dash.context['stats']['upcoming_count'], 0)
+        self.assertEqual(resp_dash.context['stats']['pending_mdt'], 0)
+        self.assertEqual(resp_dash.context['stats']['recent_count'], 1)
+

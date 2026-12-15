@@ -262,9 +262,11 @@
                   <i class="bi bi-tv"></i>
                 </a>
               {% else %}
-                <a href="{% url 'clinical_edit' ep.clinical_id %}#scheduleMdtCard" class="btn btn-outline-success btn-sm py-0 px-2" title="Conduct MDT">
+                {% if role_perms.can_edit_consensus %}
+                <a href="{% url 'start_mdt' ep.clinical_id %}" class="btn btn-outline-success btn-sm py-0 px-2" title="Start MDT Discussion">
                   <i class="bi bi-play-circle me-1"></i> Start MDT
                 </a>
+                {% endif %}
               {% endif %}
               <a href="{% url 'report_clinical_summary' ep.clinical_id %}" target="_blank" class="btn btn-outline-dark btn-sm py-0 px-1" title="Print Case Summary">
                 <i class="bi bi-printer"></i>

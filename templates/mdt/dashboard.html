@@ -125,6 +125,10 @@
                   <a href="{% url 'live_presentation' m.consensus.consensus_id %}" class="btn btn-outline-info btn-sm py-0 px-1" title="Live Screen Presentation">
                     <i class="bi bi-tv"></i>
                   </a>
+                  {% elif role_perms.can_edit_consensus %}
+                  <a href="{% url 'start_mdt' m.clinical_id %}" class="btn btn-outline-success btn-sm py-0 px-2" title="Start MDT Discussion">
+                    <i class="bi bi-play-circle me-1"></i> Start MDT
+                  </a>
                   {% endif %}
                 </td>
               </tr>
