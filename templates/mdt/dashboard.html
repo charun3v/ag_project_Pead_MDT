@@ -186,7 +186,7 @@
                   <a href="{% url 'patient_search' %}?mr={{ c.clinical_details.patient.mr_no }}" class="text-decoration-none">
                     <strong>{{ c.clinical_details.patient.name }}</strong>
                   </a>
-                  <div class="text-muted small" style="font-size: 0.72rem;">MR: {{ c.clinical_details.patient.mr_no }}</div>
+                  <div><code class="fw-bold fs-6">{{ c.clinical_details.patient.mr_no }}</code></div>
                 </td>
                 <td><small class="text-truncate d-inline-block" style="max-width: 110px;">{{ c.clinical_details.diagnosis|default:"—" }}</small></td>
                 <td><span class="text-dark font-monospace">{{ c.mdt_id }}</span></td>

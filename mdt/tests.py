@@ -2380,6 +2380,8 @@ class DashboardAndStartMDTTests(TestCase):
             reverse('mdt_by_date') + f'?from_date={today.isoformat()}&to_date={today.isoformat()}'
         )
         self.assertEqual(resp_sched.status_code, 200)
+        self.assertContains(resp_sched, f'<code class="fw-bold fs-6">{self.patient.mr_no}</code>')
+        self.assertNotContains(resp_sched, f'MR: <code>{self.patient.mr_no}</code>')
         self.assertContains(resp_sched, '<div class="fw-semibold text-primary">Surgical Planning</div>')
         self.assertContains(resp_sched, '<div class="fw-semibold text-primary mb-1">Radiotherapy Planning</div>')
         self.assertNotContains(resp_sched, 'Surgical Planning, Radiotherapy Planning')

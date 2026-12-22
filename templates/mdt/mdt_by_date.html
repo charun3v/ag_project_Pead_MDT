@@ -186,7 +186,7 @@
               <a href="{% url 'patient_search' %}?mr={{ ep.patient.mr_no }}" class="fw-bold text-primary text-decoration-none">
                 {{ ep.patient.name }}
               </a>
-              <div class="text-muted small">MR: <code>{{ ep.patient.mr_no }}</code></div>
+              <div><code class="fw-bold fs-6">{{ ep.patient.mr_no }}</code></div>
             </td>
             <td>
               <div class="text-dark">{{ ep.patient.format_age }}</div>
