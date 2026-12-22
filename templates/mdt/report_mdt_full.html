@@ -119,7 +119,10 @@
         <div>Age at MDT: <strong>{{ patient.format_age }}</strong></div>
       </div>
       <div class="col-6">
-        <div>Current Diagnosis: <strong class="fs-6 text-dark">{{ clinical.diagnosis|default:patient.diagnosis }}</strong></div>
+        <div>Current Diagnosis: <strong class="fs-6 text-dark">{{ clinical.diagnosis|default:patient.diagnosis }}</strong>{% if clinical.diagnosis %} <span class="text-muted small">({{ clinical.diagnosis_certainty|default:"Provisional" }})</span>{% endif %}</div>
+        {% if clinical.secondary_diagnoses or patient.secondary_diagnoses %}
+        <div>Additional Diagnoses: <strong>{{ clinical.secondary_diagnoses|default:patient.secondary_diagnoses }}</strong></div>
+        {% endif %}
         <div>Stage: <strong>{{ clinical.stage|default:"Not specified" }}</strong></div>
         <div>Primary Site: <strong>{{ patient.primary_treatment_site|default:"—" }} ({{ patient.laterality|default:"—" }})</strong></div>
         <div>Height / Weight: <strong>{{ clinical.height|default:"—" }} cm / {{ clinical.weight|default:"—" }} kg</strong> (BSA: <strong>{{ clinical.bsa|default:"—" }} m²</strong>, BMI: <strong>{{ clinical.bmi|default:"—" }}</strong>)</div>

@@ -1171,6 +1171,33 @@ def _ensure_mdt_consensus_stub(clinical, user, clinical_status='Scheduled'):
     return consensus, created
 
 
+def _extract_additional_diagnoses_from_post(request):
+    """Extracts structured [{'diagnosis': ..., 'certainty': 'Provisional'|'Final'}] rows from POST."""
+    texts = request.POST.getlist('additional_diagnosis_text')
+    certs = request.POST.getlist('additional_diagnosis_certainty')
+    items = []
+    for idx, raw_text in enumerate(texts):
+        clean_text = (raw_text or '').strip()
+        if not clean_text:
+            continue
+        raw_cert = certs[idx] if idx < len(certs) else 'Provisional'
+        cert = ClinicalDetails._normalize_certainty(raw_cert)
+        items.append({'diagnosis': clean_text, 'certainty': cert})
+    return items
+
+
+def _apply_additional_diagnoses_from_post(request, clinical):
+    """
+    When the clinical form submits structured additional diagnosis rows, stores them on
+    clinical.additional_diagnoses and keeps clinical.secondary_diagnoses synchronized.
+    """
+    if request.POST.get('additional_diagnoses_submitted') != '1':
+        return
+    items = _extract_additional_diagnoses_from_post(request)
+    clinical.additional_diagnoses = items
+    clinical.secondary_diagnoses = "; ".join(f"{it['diagnosis']} ({it['certainty']})" for it in items)
+
+
 @login_required
 def clinical_create(request, mr_no):
     if not can_edit_clinical(request.user):
@@ -1188,6 +1215,7 @@ def clinical_create(request, mr_no):
                 clinical.patient = patient
                 clinical.status = 'Draft'
                 clinical.entered_by = request.user.username
+                _apply_additional_diagnoses_from_post(request, clinical)
                 clinical.save()
 
                 photo_count, photo_errs = _save_clinical_photos(request, clinical)
@@ -1239,6 +1267,7 @@ def clinical_create(request, mr_no):
         primary_diag = patient.get_primary_diagnosis()
         initial = {
             'diagnosis': primary_diag.diagnosis_description if primary_diag else patient.diagnosis,
+            'diagnosis_certainty': 'Provisional',
             'disease_category': (primary_diag.disease_category if primary_diag and primary_diag.disease_category else patient.disease_category),
             'secondary_diagnoses': patient.secondary_diagnoses,
             'date_mdt_planned': get_next_mdt_date(),
@@ -1251,12 +1280,18 @@ def clinical_create(request, mr_no):
     default_planned_date = get_next_mdt_date().strftime('%Y-%m-%d')
     uploaded_reports_qs = patient.uploaded_reports.filter(soft_deleted=False).select_related('report_type')
 
+    if request.method == 'POST' and request.POST.get('additional_diagnoses_submitted') == '1':
+        additional_diagnoses_rows = _extract_additional_diagnoses_from_post(request)
+    else:
+        additional_diagnoses_rows = ClinicalDetails(secondary_diagnoses=patient.secondary_diagnoses).get_additional_diagnoses_list()
+
     return render(request, 'mdt/clinical_form.html', {
         'form': form,
         'patient': patient,
         'is_new': True,
         'is_editable': True,
         'last_height_info': last_height_info,
+        'additional_diagnoses_rows': additional_diagnoses_rows,
         'uploaded_reports': uploaded_reports_qs,
         'uploaded_report_sections': group_patient_reports_by_type(uploaded_reports_qs),
         'report_types': _get_active_report_types(),
@@ -1293,6 +1328,7 @@ def clinical_create_followup(request, mr_no, prev_clinical_id):
                 clinical.patient = patient
                 clinical.status = 'Draft'
                 clinical.entered_by = request.user.username
+                _apply_additional_diagnoses_from_post(request, clinical)
                 clinical.save()
 
                 photo_count, photo_errs = _save_clinical_photos(request, clinical)
@@ -1345,6 +1381,7 @@ def clinical_create_followup(request, mr_no, prev_clinical_id):
         primary_diag = patient.get_primary_diagnosis()
         initial = {
             'diagnosis': prev_clinical.diagnosis or (primary_diag.diagnosis_description if primary_diag else patient.diagnosis),
+            'diagnosis_certainty': prev_clinical.diagnosis_certainty or 'Provisional',
             'disease_category': prev_clinical.disease_category or (primary_diag.disease_category if primary_diag else patient.disease_category),
             'secondary_diagnoses': prev_clinical.secondary_diagnoses or patient.secondary_diagnoses,
             'date_mdt_planned': get_next_mdt_date(),
@@ -1356,10 +1393,20 @@ def clinical_create_followup(request, mr_no, prev_clinical_id):
     disease_categories = DiseaseCategory.objects.filter(is_active=True).order_by('display_order', 'name')
     default_planned_date = get_next_mdt_date().strftime('%Y-%m-%d')
 
+    prev_additional_rows = prev_clinical.get_additional_diagnoses_list()
+    if request.method == 'POST' and request.POST.get('additional_diagnoses_submitted') == '1':
+        additional_diagnoses_rows = _extract_additional_diagnoses_from_post(request)
+    elif prev_additional_rows:
+        additional_diagnoses_rows = prev_additional_rows
+    else:
+        additional_diagnoses_rows = ClinicalDetails(secondary_diagnoses=patient.secondary_diagnoses).get_additional_diagnoses_list()
+
     prev_data = {
         'disease_category': str(prev_clinical.disease_category_id or ''),
         'diagnosis': prev_clinical.diagnosis or '',
+        'diagnosis_certainty': prev_clinical.diagnosis_certainty or 'Provisional',
         'secondary_diagnoses': prev_clinical.secondary_diagnoses or '',
+        'additional_diagnoses': prev_additional_rows,
         'stage': prev_clinical.stage or '',
         'height': str(prev_clinical.height or ''),
         'weight': str(prev_clinical.weight or ''),
@@ -1379,6 +1426,7 @@ def clinical_create_followup(request, mr_no, prev_clinical_id):
         'is_followup': True,
         'is_editable': True,
         'last_height_info': last_height_info,
+        'additional_diagnoses_rows': additional_diagnoses_rows,
         'prev_clinical': prev_clinical,
         'prev_consensus': prev_consensus,
         'prev_data': prev_data,
@@ -1464,6 +1512,7 @@ def clinical_edit(request, clinical_id):
         elif action == 'save_draft':
             if form.is_valid():
                 c = form.save(commit=False)
+                _apply_additional_diagnoses_from_post(request, c)
                 if c.status not in ['Scheduled', 'Approved']:
                     c.status = 'Draft'
                 c.save()
@@ -1497,6 +1546,7 @@ def clinical_edit(request, clinical_id):
             if form.is_valid():
                 with transaction.atomic():
                     c = form.save(commit=False)
+                    _apply_additional_diagnoses_from_post(request, c)
                     if not c.date_mdt_planned:
                         c.date_mdt_planned = get_next_mdt_date()
                     c.save()
@@ -1534,6 +1584,7 @@ def clinical_edit(request, clinical_id):
             if form.is_valid():
                 with transaction.atomic():
                     c = form.save(commit=False)
+                    _apply_additional_diagnoses_from_post(request, c)
                     if not c.date_mdt_planned:
                         messages.error(request, "Please enter a Planned MDT Date before scheduling.")
                         return redirect('clinical_edit', clinical_id=clinical.clinical_id)
@@ -1583,6 +1634,12 @@ def clinical_edit(request, clinical_id):
     all_investigations = get_consolidated_investigations(clinical)
     uploaded_reports_qs = patient.uploaded_reports.filter(soft_deleted=False).select_related('report_type')
 
+    additional_diagnoses_rows = (
+        _extract_additional_diagnoses_from_post(request)
+        if (request.method == 'POST' and request.POST.get('additional_diagnoses_submitted') == '1')
+        else clinical.get_additional_diagnoses_list()
+    )
+
     context = {
         'form': form,
         'clinical': clinical,
@@ -1594,6 +1651,7 @@ def clinical_edit(request, clinical_id):
         'is_admin': lock_info['is_admin'],
         'is_approved': is_approved,
         'last_height_info': last_height_info,
+        'additional_diagnoses_rows': additional_diagnoses_rows,
         'clinical_photos': clinical.clinical_photos.filter(soft_deleted=False),
         'uploaded_reports': uploaded_reports_qs,
         'uploaded_report_sections': group_patient_reports_by_type(uploaded_reports_qs),

@@ -702,6 +702,14 @@ def merge_backup_into_database(backup_file_path, user=None):
                             incoming_status = cr.get('status', 'Draft')
                             # Never allow external backup files to inject pre-Approved clinical episodes directly
                             safe_status = 'Scheduled' if incoming_status in ['Scheduled', 'Approved'] and cr.get('date_mdt_planned') else 'Draft'
+                            raw_add_diag = cr.get('additional_diagnoses')
+                            if isinstance(raw_add_diag, str):
+                                try:
+                                    raw_add_diag = json.loads(raw_add_diag)
+                                except (TypeError, ValueError):
+                                    raw_add_diag = []
+                            if not isinstance(raw_add_diag, list):
+                                raw_add_diag = []
                             new_c = ClinicalDetails(
                                 patient=pt,
                                 mdt_id=cr.get('mdt_id'),
@@ -713,7 +721,9 @@ def merge_backup_into_database(backup_file_path, user=None):
                                 prev_tx_history=cr.get('prev_tx_history', ''),
                                 disease_category=clin_cat,
                                 diagnosis=cr.get('diagnosis', ''),
+                                diagnosis_certainty=cr.get('diagnosis_certainty') or 'Provisional',
                                 secondary_diagnoses=cr.get('secondary_diagnoses', ''),
+                                additional_diagnoses=raw_add_diag,
                                 status=safe_status,
                                 discussion_purpose=purp_obj,
                                 discussion_category=cr.get('discussion_category', ''),

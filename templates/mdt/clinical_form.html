@@ -13,7 +13,7 @@
       <span class="banner-detail ms-2 text-white"><i class="bi bi-gender-ambiguous me-1"></i>{{ patient.get_sex_display }}</span>
       <span class="banner-detail text-white"><i class="bi bi-calendar3 me-1"></i>DOB: <strong>{{ patient.date_of_birth|date:"d-M-Y" }}</strong></span>
       <span class="banner-detail text-white"><i class="bi bi-hourglass-split me-1"></i>Age: <strong>{{ patient.format_age }}</strong></span>
-      <span class="banner-detail text-white"><i class="bi bi-bandaid me-1"></i>Diag: <strong>{{ clinical.diagnosis|default:patient.diagnosis|default:"—" }}</strong></span>
+      <span class="banner-detail text-white"><i class="bi bi-bandaid me-1"></i>Diag: <strong>{{ clinical.diagnosis|default:patient.diagnosis|default:"—" }}</strong>{% if clinical.diagnosis %} <span class="badge {% if clinical.diagnosis_certainty == 'Final' %}bg-success{% else %}bg-warning text-dark{% endif %} ms-1" style="font-size: 0.68rem;">{{ clinical.diagnosis_certainty|default:"Provisional" }}</span>{% endif %}</span>
     </div>
     <div class="d-flex align-items-center gap-2">
       <span class="badge {% if clinical.status == 'Approved' %}bg-success text-white{% else %}bg-secondary text-white{% endif %} p-1 px-2" style="font-size: 0.76rem;">
@@ -118,178 +118,215 @@
       </div>
       {% endif %}
 
-      <!-- Oncologic Diagnosis & Gynae Multi-Diagnosis Support (Widths <= 30% of screen) -->
-      <div class="p-2 mb-2 rounded bg-light border border-primary-subtle" style="max-width: 600px;">
-        <div class="d-flex justify-content-between align-items-center mb-1">
-          <label class="form-label-compact mb-0 fw-bold text-primary">
-            <i class="bi bi-bullseye me-1"></i> Oncologic Diagnosis & Staging (Gynae Architecture)
-          </label>
-          <a href="{% url 'diagnosis_detail' patient.mr_no %}?next_url={{ request.get_full_path|urlencode }}" class="btn btn-outline-primary btn-sm py-0 px-2 fw-semibold" style="font-size: 0.72rem;" title="Manage patient oncology diagnoses, histological types, and grades">
-            <i class="bi bi-gear-wide-connected me-1"></i> Manage Diagnoses ({{ patient.diagnoses.count }})
-          </a>
-        </div>
-        {% if patient.diagnoses.all %}
-        <div class="d-flex align-items-center gap-2">
-          <select id="select_recorded_diagnosis" class="form-select form-select-sm" style="max-width: 420px;" onchange="loadRecordedDiagnosis(this)">
-            <option value="">-- Or Select from Patient's Recorded Diagnoses --</option>
-            {% for d in patient.diagnoses.all %}
-            <option value="{{ d.diagnosis_description }}" data-category-id="{{ d.disease_category_id|default:'' }}" data-stage="{{ d.stage_text|default:'' }}">
-              {% if d.is_current %}⭐ [Primary]{% else %}#{{ forloop.counter }}{% endif %} {{ d.diagnosis_description }} ({{ d.disease_category.name|default:'Oncology' }})
-            </option>
-            {% endfor %}
-          </select>
-        </div>
-        {% endif %}
-      </div>
-
-      <!-- Disease Category, Primary Diagnosis & Stage (Strictly <= 30% screen width) -->
-      <div class="row g-2 mb-2">
-        <div class="col-12 col-md-4" style="max-width: 420px;">
-          <div class="d-flex justify-content-between align-items-center">
-            <label class="form-label-compact" for="{{ form.disease_category.id_for_label }}">
-              <i class="bi bi-bookmarks text-primary me-1"></i> Disease Category
-            </label>
-            {% if user_is_admin %}
-            <a href="{% url 'lookup_manager_category' 'disease_category' %}" target="_blank" class="small text-decoration-none text-muted" style="font-size: 0.7rem;" title="Manage Disease Categories in Lookups">
-              <i class="bi bi-gear-fill"></i> Lookups
-            </a>
+      <!-- Section 1: Oncologic Diagnosis & Staging -->
+      <div class="p-3 mb-3 rounded border bg-white">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pb-2 mb-3 border-bottom">
+          <span class="fw-bold text-primary small text-uppercase" style="letter-spacing: 0.04em;">
+            <i class="bi bi-bullseye me-1"></i> Oncologic Diagnosis &amp; Staging
+          </span>
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            {% if patient.diagnoses.all %}
+            <select id="select_recorded_diagnosis" class="form-select form-select-sm" style="max-width: 280px;" onchange="loadRecordedDiagnosis(this)">
+              <option value="">-- Load Recorded Diagnosis --</option>
+              {% for d in patient.diagnoses.all %}
+              <option value="{{ d.diagnosis_description }}" data-category-id="{{ d.disease_category_id|default:'' }}" data-stage="{{ d.stage_text|default:'' }}">
+                {% if d.is_current %}★ [Primary]{% else %}#{{ forloop.counter }}{% endif %} {{ d.diagnosis_description }} ({{ d.disease_category.name|default:'Oncology' }})
+              </option>
+              {% endfor %}
+            </select>
             {% endif %}
-          </div>
-          {{ form.disease_category }}
-        </div>
-        <div class="col-12 col-md-4" style="max-width: 420px;">
-          <label class="form-label-compact" for="{{ form.diagnosis.id_for_label }}">Current Episode Diagnosis *</label>
-          {{ form.diagnosis }}
-        </div>
-        <div class="col-12 col-md-3" style="max-width: 250px;">
-          <label class="form-label-compact" for="{{ form.stage.id_for_label }}">Clinical Stage</label>
-          {{ form.stage }}
-        </div>
-      </div>
-
-      <!-- Additional / Secondary Diagnoses (Strictly <= 30% screen width) -->
-      <div class="row g-2 mb-2">
-        <div class="col-12 col-md-6" style="max-width: 420px;">
-          <label class="form-label-compact" for="{{ form.secondary_diagnoses.id_for_label }}">
-            <i class="bi bi-tags text-secondary me-1"></i> Additional / Secondary Diagnoses
-            <span class="text-muted fw-normal" style="font-size: 0.72rem;">(e.g., secondary neoplasms, concurrent condition)</span>
-          </label>
-          {{ form.secondary_diagnoses }}
-        </div>
-      </div>
-
-      <!-- Paediatric Vitals & Auto BSA / BMI Bar (Horizontally Compact: 5-10 chars based on heading) -->
-      <div class="d-inline-flex flex-wrap align-items-center gap-3 p-1 px-3 mb-2 rounded bg-light border">
-        <div style="min-width: 90px;">
-          <label class="form-label-compact mb-0 text-truncate d-block" for="{{ form.height.id_for_label }}">Height (cm)</label>
-          <input type="number" step="0.1" min="30" max="220" name="height" id="id_height" value="{{ form.height.value|default:'' }}" class="form-control form-control-sm text-center px-1" style="width: 85px;" placeholder="cm" onkeydown="if(event.key==='Enter'||event.keyCode===13){event.preventDefault();const w=document.getElementById('id_weight');if(w){w.focus();w.select();}return false;}" onkeypress="if(event.key==='Enter'||event.keyCode===13){event.preventDefault();return false;}" {% if not is_editable and not is_new %}disabled readonly{% endif %}>
-          {% if last_height_info and not form.height.value %}
-          <div class="text-muted" style="font-size: 0.65rem; line-height: 1.15;">Last: {{ last_height_info.height }} cm{% if last_height_info.recorded_on %} ({{ last_height_info.recorded_on|date:"d-M-y" }}){% endif %}</div>
-          {% endif %}
-        </div>
-        <div style="width: 80px;">
-          <label class="form-label-compact mb-0 text-truncate d-block" for="{{ form.weight.id_for_label }}">Weight (kg)</label>
-          <input type="number" step="0.1" min="0.5" max="200" name="weight" id="id_weight" value="{{ form.weight.value|default:'' }}" class="form-control form-control-sm text-center px-1" style="width: 80px;" placeholder="kg" onkeydown="if(event.key==='Enter'||event.keyCode===13){event.preventDefault();if(window.updateVitals)window.updateVitals();const c=document.getElementById('id_presenting_complaints');if(c){c.focus();}return false;}" onkeypress="if(event.key==='Enter'||event.keyCode===13){event.preventDefault();return false;}" {% if not is_editable and not is_new %}disabled readonly{% endif %}>
-        </div>
-        <div style="width: 95px;">
-          <label class="form-label-compact mb-0 text-dark fw-bold text-center d-block">BSA</label>
-          <div class="form-control form-control-sm text-center px-1 bg-light text-dark border" 
-               id="calc_bsa" 
-               style="width: 95px; cursor: help;" 
-               title="Mosteller Formula: BSA (m²) = √([Height (cm) × Weight (kg)] / 3600)"
-               data-bs-toggle="tooltip" 
-               data-bs-placement="top">
-            {% if clinical.bsa %}{{ clinical.bsa }} m²{% else %}—{% endif %}
-          </div>
-        </div>
-        <div style="width: 95px;">
-          <label class="form-label-compact mb-0 text-dark fw-bold text-center d-block">BMI</label>
-          <div class="form-control form-control-sm text-center px-1 bg-light text-dark border" 
-               id="calc_bmi" 
-               style="width: 95px; cursor: help;" 
-               title="BMI Formula: Weight (kg) / [Height (m)]²"
-               data-bs-toggle="tooltip" 
-               data-bs-placement="top">
-            {% if clinical.bmi %}{{ clinical.bmi }} kg/m²{% else %}—{% endif %}
-          </div>
-        </div>
-      </div>
-
-      <!-- 1. Presenting Complaints & Physical Examination Findings (Max 30% width: <= 420px) -->
-      <div class="row g-2 mb-2">
-        <div class="col-12 col-md-6" style="max-width: 420px;">
-          <label class="form-label-compact" for="{{ form.presenting_complaints.id_for_label }}">Presenting Complaints & History</label>
-          {{ form.presenting_complaints }}
-        </div>
-        <div class="col-12 col-md-6" style="max-width: 420px;">
-          <label class="form-label-compact" for="{{ form.examination_findings.id_for_label }}">Physical &amp; Systemic Findings</label>
-          {{ form.examination_findings }}
-        </div>
-      </div>
-
-      <!-- Clinical Examination Photographs Upload & Gallery -->
-      <div class="p-2 mb-2 rounded bg-light border border-secondary-subtle">
-        <div class="d-flex justify-content-between align-items-center mb-1">
-          <label class="form-label-compact mb-0 fw-bold text-dark">
-            <i class="bi bi-camera-fill text-primary me-1"></i> Clinical Examination Pictures
-            <span class="badge bg-primary-subtle text-primary border ms-1">{{ clinical_photos|length|default:0 }}</span>
-          </label>
-          {% if is_editable or is_new %}
-          <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size: 0.72rem;" onclick="addClinicalPhotoRow()">
-            <i class="bi bi-plus-lg me-1"></i> Add Clinical Photo
-          </button>
-          {% endif %}
-        </div>
-
-        {% if is_editable or is_new %}
-        <div id="clinicalPhotoUploadRows" class="d-flex flex-column gap-1 mb-2">
-          <div class="row g-2 align-items-center clinical-photo-row">
-            <div class="col-12 col-md-5" style="max-width: 340px;">
-              <input type="file" name="clinical_photos" accept=".jpg,.jpeg,.png,.webp" class="form-control form-control-sm">
-            </div>
-            <div class="col-10 col-md-5" style="max-width: 340px;">
-              <input type="text" name="clinical_photo_captions" class="form-control form-control-sm" placeholder="Caption / Anatomical label (auto-compressed on save)">
-            </div>
-            <div class="col-2 col-md-2">
-              <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 remove-photo-row" onclick="removeClinicalPhotoRow(this)" disabled>
-                <i class="bi bi-x-lg"></i>
-              </button>
-            </div>
-          </div>
-        </div>
-        {% endif %}
-
-        {% if clinical_photos %}
-        <div class="d-flex flex-wrap gap-2 mt-1">
-          {% for photo in clinical_photos %}
-          <div class="border rounded bg-white p-1 text-center shadow-xs" style="width: 120px;">
-            <a href="{{ photo.image.url }}" target="_blank" rel="noopener noreferrer" title="Open full clinical photograph in new tab">
-              <img src="{{ photo.image.url }}" alt="{{ photo.caption|default:'Clinical photo' }}" style="height: 75px; width: 100%; object-fit: cover; border-radius: 3px;">
+            <a href="{% url 'diagnosis_detail' patient.mr_no %}?next_url={{ request.get_full_path|urlencode }}" class="btn btn-outline-primary btn-sm py-0 px-2 fw-semibold" style="font-size: 0.72rem;" title="Manage patient oncology diagnoses, histological types, and grades">
+              <i class="bi bi-gear-wide-connected me-1"></i> Manage Diagnoses ({{ patient.diagnoses.count }})
             </a>
-            <div class="small text-truncate fw-semibold mt-1" style="font-size: 0.7rem;" title="{{ photo.caption|default:photo.original_filename }}">
-              {{ photo.caption|default:photo.original_filename|default:"Clinical Photo" }}
+          </div>
+        </div>
+
+        <!-- Primary Diagnosis Row -->
+        <div class="row g-2 align-items-end">
+          <div class="col-12 col-md-3">
+            <div class="d-flex justify-content-between align-items-center">
+              <label class="form-label-compact" for="{{ form.disease_category.id_for_label }}">
+                <i class="bi bi-bookmarks text-primary me-1"></i> Disease Category
+              </label>
+              {% if user_is_admin %}
+              <a href="{% url 'lookup_manager_category' 'disease_category' %}" target="_blank" class="small text-decoration-none text-muted" style="font-size: 0.7rem;" title="Manage Disease Categories in Lookups">
+                <i class="bi bi-gear-fill"></i> Lookups
+              </a>
+              {% endif %}
             </div>
-            <div class="d-flex justify-content-between align-items-center mt-1 px-1">
-              <span class="text-muted" style="font-size: 0.64rem;">{{ photo.file_size_display }}</span>
-              {% if is_editable %}
-              <button type="submit" formmethod="post" formaction="{% url 'clinical_photo_delete' photo.id %}" formnovalidate class="btn btn-link text-danger p-0 border-0" style="font-size: 0.72rem;" onclick="return confirm('Remove this clinical photograph?');" title="Remove Photo">
-                <i class="bi bi-trash"></i>
+            {{ form.disease_category }}
+          </div>
+
+          <div class="col-12 col-md-6">
+            <label class="form-label-compact" for="{{ form.diagnosis.id_for_label }}">Primary / Episode Diagnosis <span class="text-danger">*</span></label>
+            <div class="d-flex gap-1 align-items-center">
+              <div class="flex-grow-1">{{ form.diagnosis }}</div>
+              <div style="width: 118px; flex-shrink: 0;">{{ form.diagnosis_certainty }}</div>
+              {% if is_editable or is_new %}
+              <button type="button" id="btnAddDiagnosisRow" class="btn btn-outline-primary btn-sm px-2" style="flex-shrink: 0;" onclick="addAdditionalDiagnosisRow()" title="Add another diagnosis">
+                <i class="bi bi-plus-lg"></i>
               </button>
               {% endif %}
             </div>
           </div>
+
+          <div class="col-12 col-md-3">
+            <label class="form-label-compact" for="{{ form.stage.id_for_label }}">Clinical Stage</label>
+            {{ form.stage }}
+          </div>
+        </div>
+
+        <!-- Additional Diagnoses (Added dynamically via '+' button) -->
+        <input type="hidden" name="additional_diagnoses_submitted" value="1">
+        <div id="additionalDiagnosesContainer" class="d-flex flex-column gap-2 {% if additional_diagnoses_rows %}mt-2{% endif %}">
+          {% for row in additional_diagnoses_rows %}
+          <div class="row g-2 align-items-center additional-diagnosis-row">
+            <div class="col-12 col-md-3 text-md-end">
+              <span class="text-muted small fw-semibold additional-diag-label">Additional Diagnosis</span>
+            </div>
+            <div class="col-12 col-md-6">
+              <div class="d-flex gap-1 align-items-center">
+                <input type="text" name="additional_diagnosis_text" value="{{ row.diagnosis }}" class="form-control form-control-sm flex-grow-1" placeholder="Additional or secondary diagnosis..." {% if not is_editable and not is_new %}disabled readonly{% endif %}>
+                <select name="additional_diagnosis_certainty" class="form-select form-select-sm" style="width: 118px; flex-shrink: 0;" {% if not is_editable and not is_new %}disabled{% endif %}>
+                  <option value="Provisional" {% if row.certainty != 'Final' %}selected{% endif %}>Provisional</option>
+                  <option value="Final" {% if row.certainty == 'Final' %}selected{% endif %}>Final</option>
+                </select>
+                {% if is_editable or is_new %}
+                <button type="button" class="btn btn-outline-primary btn-sm px-2" style="flex-shrink: 0;" onclick="addAdditionalDiagnosisRow(this)" title="Add another diagnosis">
+                  <i class="bi bi-plus-lg"></i>
+                </button>
+                <button type="button" class="btn btn-outline-danger btn-sm px-2" style="flex-shrink: 0;" onclick="removeAdditionalDiagnosisRow(this)" title="Remove diagnosis">
+                  <i class="bi bi-x-lg"></i>
+                </button>
+                {% endif %}
+              </div>
+            </div>
+          </div>
           {% endfor %}
         </div>
-        {% elif not is_editable and not is_new %}
-        <div class="text-muted small fst-italic">No clinical examination photographs attached.</div>
-        {% endif %}
       </div>
 
-      <!-- 2. Previous Treatment Details (Max 30% width: <= 420px) -->
-      <div class="row g-2 mb-2">
-        <div class="col-12 col-md-6" style="max-width: 420px;">
-          <label class="form-label-compact" for="{{ form.prev_tx_history.id_for_label }}">Previous Treatment Details</label>
-          {{ form.prev_tx_history }}
+      <!-- Section 2: History & Physical Examination -->
+      <div class="p-3 mb-2 rounded border bg-white">
+        <div class="d-flex justify-content-between align-items-center pb-2 mb-3 border-bottom">
+          <span class="fw-bold text-secondary small text-uppercase" style="letter-spacing: 0.04em;">
+            <i class="bi bi-clipboard2-pulse text-primary me-1"></i> History &amp; Physical Examination
+          </span>
+        </div>
+
+        <!-- Paediatric Vitals & Auto BSA / BMI Bar -->
+        <div class="d-inline-flex flex-wrap align-items-center gap-3 py-1 px-3 mb-3 rounded bg-light border">
+          <div style="min-width: 90px;">
+            <label class="form-label-compact mb-0 text-truncate d-block" for="{{ form.height.id_for_label }}">Height (cm)</label>
+            <input type="number" step="0.1" min="30" max="220" name="height" id="id_height" value="{{ form.height.value|default:'' }}" class="form-control form-control-sm text-center px-1" style="width: 85px;" placeholder="cm" onkeydown="if(event.key==='Enter'||event.keyCode===13){event.preventDefault();const w=document.getElementById('id_weight');if(w){w.focus();w.select();}return false;}" onkeypress="if(event.key==='Enter'||event.keyCode===13){event.preventDefault();return false;}" {% if not is_editable and not is_new %}disabled readonly{% endif %}>
+            {% if last_height_info and not form.height.value %}
+            <div class="text-muted" style="font-size: 0.65rem; line-height: 1.15;">Last: {{ last_height_info.height }} cm{% if last_height_info.recorded_on %} ({{ last_height_info.recorded_on|date:"d-M-y" }}){% endif %}</div>
+            {% endif %}
+          </div>
+          <div style="width: 80px;">
+            <label class="form-label-compact mb-0 text-truncate d-block" for="{{ form.weight.id_for_label }}">Weight (kg)</label>
+            <input type="number" step="0.1" min="0.5" max="200" name="weight" id="id_weight" value="{{ form.weight.value|default:'' }}" class="form-control form-control-sm text-center px-1" style="width: 80px;" placeholder="kg" onkeydown="if(event.key==='Enter'||event.keyCode===13){event.preventDefault();if(window.updateVitals)window.updateVitals();const c=document.getElementById('id_presenting_complaints');if(c){c.focus();}return false;}" onkeypress="if(event.key==='Enter'||event.keyCode===13){event.preventDefault();return false;}" {% if not is_editable and not is_new %}disabled readonly{% endif %}>
+          </div>
+          <div style="width: 95px;">
+            <label class="form-label-compact mb-0 text-dark fw-bold text-center d-block">BSA</label>
+            <div class="form-control form-control-sm text-center px-1 bg-light text-dark border" 
+                 id="calc_bsa" 
+                 style="width: 95px; cursor: help;" 
+                 title="Mosteller Formula: BSA (m²) = √([Height (cm) × Weight (kg)] / 3600)"
+                 data-bs-toggle="tooltip" 
+                 data-bs-placement="top">
+              {% if clinical.bsa %}{{ clinical.bsa }} m²{% else %}—{% endif %}
+            </div>
+          </div>
+          <div style="width: 95px;">
+            <label class="form-label-compact mb-0 text-dark fw-bold text-center d-block">BMI</label>
+            <div class="form-control form-control-sm text-center px-1 bg-light text-dark border" 
+                 id="calc_bmi" 
+                 style="width: 95px; cursor: help;" 
+                 title="BMI Formula: Weight (kg) / [Height (m)]²"
+                 data-bs-toggle="tooltip" 
+                 data-bs-placement="top">
+              {% if clinical.bmi %}{{ clinical.bmi }} kg/m²{% else %}—{% endif %}
+            </div>
+          </div>
+        </div>
+
+        <!-- Presenting Complaints & Physical Examination Findings -->
+        <div class="row g-3 mb-3">
+          <div class="col-12 col-md-6">
+            <label class="form-label-compact" for="{{ form.presenting_complaints.id_for_label }}">Presenting Complaints &amp; History</label>
+            {{ form.presenting_complaints }}
+          </div>
+          <div class="col-12 col-md-6">
+            <label class="form-label-compact" for="{{ form.examination_findings.id_for_label }}">Physical &amp; Systemic Findings</label>
+            {{ form.examination_findings }}
+          </div>
+        </div>
+
+        <!-- Previous Treatment Details -->
+        <div class="row g-3 mb-3">
+          <div class="col-12 col-md-6">
+            <label class="form-label-compact" for="{{ form.prev_tx_history.id_for_label }}">Previous Treatment Details</label>
+            {{ form.prev_tx_history }}
+          </div>
+        </div>
+
+        <!-- Clinical Examination Photographs Upload & Gallery -->
+        <div class="p-2 rounded bg-light border border-secondary-subtle">
+          <div class="d-flex justify-content-between align-items-center mb-1">
+            <label class="form-label-compact mb-0 fw-bold text-dark">
+              <i class="bi bi-camera-fill text-primary me-1"></i> Clinical Examination Pictures
+              <span class="badge bg-primary-subtle text-primary border ms-1">{{ clinical_photos|length|default:0 }}</span>
+            </label>
+            {% if is_editable or is_new %}
+            <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size: 0.72rem;" onclick="addClinicalPhotoRow()">
+              <i class="bi bi-plus-lg me-1"></i> Add Clinical Photo
+            </button>
+            {% endif %}
+          </div>
+
+          {% if is_editable or is_new %}
+          <div id="clinicalPhotoUploadRows" class="d-flex flex-column gap-1 mb-2">
+            <div class="row g-2 align-items-center clinical-photo-row">
+              <div class="col-12 col-md-5" style="max-width: 340px;">
+                <input type="file" name="clinical_photos" accept=".jpg,.jpeg,.png,.webp" class="form-control form-control-sm">
+              </div>
+              <div class="col-10 col-md-5" style="max-width: 340px;">
+                <input type="text" name="clinical_photo_captions" class="form-control form-control-sm" placeholder="Caption / Anatomical label (auto-compressed on save)">
+              </div>
+              <div class="col-2 col-md-2">
+                <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 remove-photo-row" onclick="removeClinicalPhotoRow(this)" disabled>
+                  <i class="bi bi-x-lg"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+          {% endif %}
+
+          {% if clinical_photos %}
+          <div class="d-flex flex-wrap gap-2 mt-1">
+            {% for photo in clinical_photos %}
+            <div class="border rounded bg-white p-1 text-center shadow-xs" style="width: 120px;">
+              <a href="{{ photo.image.url }}" target="_blank" rel="noopener noreferrer" title="Open full clinical photograph in new tab">
+                <img src="{{ photo.image.url }}" alt="{{ photo.caption|default:'Clinical photo' }}" style="height: 75px; width: 100%; object-fit: cover; border-radius: 3px;">
+              </a>
+              <div class="small text-truncate fw-semibold mt-1" style="font-size: 0.7rem;" title="{{ photo.caption|default:photo.original_filename }}">
+                {{ photo.caption|default:photo.original_filename|default:"Clinical Photo" }}
+              </div>
+              <div class="d-flex justify-content-between align-items-center mt-1 px-1">
+                <span class="text-muted" style="font-size: 0.64rem;">{{ photo.file_size_display }}</span>
+                {% if is_editable %}
+                <button type="submit" formmethod="post" formaction="{% url 'clinical_photo_delete' photo.id %}" formnovalidate class="btn btn-link text-danger p-0 border-0" style="font-size: 0.72rem;" onclick="return confirm('Remove this clinical photograph?');" title="Remove Photo">
+                  <i class="bi bi-trash"></i>
+                </button>
+                {% endif %}
+              </div>
+            </div>
+            {% endfor %}
+          </div>
+          {% elif not is_editable and not is_new %}
+          <div class="text-muted small fst-italic">No clinical examination photographs attached.</div>
+          {% endif %}
         </div>
       </div>
 
@@ -371,6 +408,9 @@
                   <td class="py-1 px-2">
                     {% if prev_clinical.disease_category %}<span class="text-dark fw-bold me-1">{{ prev_clinical.disease_category.name }}</span>{% endif %}
                     <strong class="text-dark">{{ prev_clinical.diagnosis|default:"—" }}</strong>
+                    {% if prev_clinical.diagnosis %}
+                      <span class="badge {% if prev_clinical.diagnosis_certainty == 'Final' %}bg-success-subtle text-success border border-success-subtle{% else %}bg-warning-subtle text-dark border border-warning-subtle{% endif %} ms-1" style="font-size: 0.68rem;">{{ prev_clinical.diagnosis_certainty|default:"Provisional" }}</span>
+                    {% endif %}
                     {% if prev_clinical.stage %}<span class="text-muted ms-1 fw-bold">Stage {{ prev_clinical.stage }}</span>{% endif %}
                     {% if prev_clinical.secondary_diagnoses %}
                       <div class="text-muted small mt-0">+ {{ prev_clinical.secondary_diagnoses }}</div>
@@ -1766,13 +1806,22 @@ function prepopulateFromPreviousMDT() {
       const el = document.getElementById('id_diagnosis');
       if (el) el.value = data.diagnosis;
     }
+    if (data.diagnosis_certainty) {
+      const certEl = document.getElementById('id_diagnosis_certainty');
+      if (certEl) certEl.value = data.diagnosis_certainty;
+    }
     if (data.disease_category) {
       const el = document.getElementById('id_disease_category');
       if (el) el.value = data.disease_category;
     }
-    if (data.secondary_diagnoses) {
-      const el = document.getElementById('id_secondary_diagnoses');
-      if (el) el.value = data.secondary_diagnoses;
+    if (Array.isArray(data.additional_diagnoses)) {
+      const container = document.getElementById('additionalDiagnosesContainer');
+      if (container) {
+        container.innerHTML = '';
+        data.additional_diagnoses.forEach(item => {
+          addAdditionalDiagnosisRow(null, item.diagnosis || '', item.certainty || 'Provisional');
+        });
+      }
     }
     if (data.stage) {
       const el = document.getElementById('id_stage');
@@ -1843,6 +1892,57 @@ function prepopulateFromPreviousMDT() {
 {% endif %}
 
 <script>
+function addAdditionalDiagnosisRow(afterBtn, diagVal = '', certVal = 'Provisional') {
+  const container = document.getElementById('additionalDiagnosesContainer');
+  if (!container) return;
+
+  const row = document.createElement('div');
+  row.className = 'row g-2 align-items-center additional-diagnosis-row';
+  row.innerHTML = `
+    <div class="col-12 col-md-3 text-md-end">
+      <span class="text-muted small fw-semibold additional-diag-label">Additional Diagnosis</span>
+    </div>
+    <div class="col-12 col-md-6">
+      <div class="d-flex gap-1 align-items-center">
+        <input type="text" name="additional_diagnosis_text" class="form-control form-control-sm flex-grow-1" placeholder="Additional or secondary diagnosis...">
+        <select name="additional_diagnosis_certainty" class="form-select form-select-sm" style="width: 118px; flex-shrink: 0;">
+          <option value="Provisional">Provisional</option>
+          <option value="Final">Final</option>
+        </select>
+        <button type="button" class="btn btn-outline-primary btn-sm px-2" style="flex-shrink: 0;" onclick="addAdditionalDiagnosisRow(this)" title="Add another diagnosis">
+          <i class="bi bi-plus-lg"></i>
+        </button>
+        <button type="button" class="btn btn-outline-danger btn-sm px-2" style="flex-shrink: 0;" onclick="removeAdditionalDiagnosisRow(this)" title="Remove diagnosis">
+          <i class="bi bi-x-lg"></i>
+        </button>
+      </div>
+    </div>
+  `;
+
+  const textInput = row.querySelector('input[name="additional_diagnosis_text"]');
+  const certSelect = row.querySelector('select[name="additional_diagnosis_certainty"]');
+  if (textInput && diagVal) textInput.value = diagVal;
+  if (certSelect && certVal) certSelect.value = (certVal === 'Final' ? 'Final' : 'Provisional');
+
+  const anchorRow = afterBtn ? afterBtn.closest('.additional-diagnosis-row') : null;
+  if (anchorRow && anchorRow.parentNode === container) {
+    anchorRow.after(row);
+  } else {
+    container.appendChild(row);
+  }
+  container.classList.add('mt-2');
+  if (textInput && !diagVal) textInput.focus();
+}
+
+function removeAdditionalDiagnosisRow(btn) {
+  const container = document.getElementById('additionalDiagnosesContainer');
+  const row = btn.closest('.additional-diagnosis-row');
+  if (row) row.remove();
+  if (container && !container.querySelector('.additional-diagnosis-row')) {
+    container.classList.remove('mt-2');
+  }
+}
+
 function addClinicalPhotoRow() {
   const container = document.getElementById('clinicalPhotoUploadRows');
   if (!container) return;

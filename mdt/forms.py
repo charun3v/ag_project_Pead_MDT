@@ -45,13 +45,15 @@ class ClinicalDetailsForm(forms.ModelForm):
     class Meta:
         model = ClinicalDetails
         fields = [
-            'height', 'weight', 'stage', 'disease_category', 'diagnosis', 'secondary_diagnoses', 'date_mdt_planned',
+            'height', 'weight', 'stage', 'disease_category', 'diagnosis', 'diagnosis_certainty',
+            'secondary_diagnoses', 'date_mdt_planned',
             'presenting_complaints', 'examination_findings',
             'prev_tx_history', 'discussion_purpose', 'mdt_discussion_for'
         ]
         widgets = {
             'disease_category': forms.Select(attrs={'class': 'form-select form-select-sm', 'id': 'id_disease_category'}),
             'diagnosis': forms.TextInput(attrs={'class': 'form-control form-control-sm', 'placeholder': 'Episode Diagnosis (cascades to master on save)'}),
+            'diagnosis_certainty': forms.Select(attrs={'class': 'form-select form-select-sm', 'id': 'id_diagnosis_certainty'}),
             'stage': forms.TextInput(attrs={'class': 'form-control form-control-sm', 'placeholder': 'e.g. Stage III / High Risk'}),
             'secondary_diagnoses': forms.Textarea(attrs={'class': 'form-control form-control-sm', 'rows': 2, 'id': 'id_secondary_diagnoses', 'placeholder': 'Additional or secondary diagnoses (e.g. metastasis, concurrent condition)...'}),
             'height': forms.NumberInput(attrs={'class': 'form-control form-control-sm', 'step': '0.1', 'id': 'id_height', 'placeholder': 'cm'}),
@@ -70,6 +72,11 @@ class ClinicalDetailsForm(forms.ModelForm):
         self.fields['disease_category'].empty_label = "-- Select Disease Category --"
         self.fields['discussion_purpose'].queryset = DiscussionPurpose.objects.filter(is_active=True).order_by('display_order', 'name')
         self.fields['discussion_purpose'].empty_label = "-- Select MDT Discussion Purpose --"
+        self.fields['diagnosis_certainty'].required = False
+
+    def clean_diagnosis_certainty(self):
+        val = (self.cleaned_data.get('diagnosis_certainty') or '').strip()
+        return val if val in {'Provisional', 'Final'} else 'Provisional'
 
     def clean_height(self):
         h = self.cleaned_data.get('height')

@@ -68,6 +68,9 @@
                 <span class="text-dark fw-bold me-1" style="font-size: 0.8rem;">{{ clinical.disease_category.name }}</span>
               {% endif %}
               <strong class="text-dark">{{ clinical.diagnosis|default:patient.diagnosis }}</strong>
+              {% if clinical.diagnosis %}
+                <span class="badge {% if clinical.diagnosis_certainty == 'Final' %}bg-success-subtle text-success border border-success-subtle{% else %}bg-warning-subtle text-dark border border-warning-subtle{% endif %} ms-1" style="font-size: 0.68rem;">{{ clinical.diagnosis_certainty|default:"Provisional" }}</span>
+              {% endif %}
               {% if clinical.stage %}<span class="text-muted ms-1 fw-bold" style="font-size: 0.8rem;">Stage {{ clinical.stage }}</span>{% endif %}
               {% if clinical.secondary_diagnoses %}
                 <div class="text-muted small mt-1" style="font-size: 0.72rem;">

@@ -582,6 +582,10 @@ class ClinicalDetails(models.Model):
         ('Scheduled', 'Scheduled'),
         ('Approved', 'Approved'),
     ]
+    DIAGNOSIS_CERTAINTY_CHOICES = [
+        ('Provisional', 'Provisional'),
+        ('Final', 'Final'),
+    ]
     DISCUSSION_CHOICES = [
         ('Initial Staging', 'Initial Staging & Treatment Planning'),
         ('Response Assessment', 'Response Assessment (Post-Neoadjuvant)'),
@@ -604,8 +608,12 @@ class ClinicalDetails(models.Model):
     prev_tx_history = models.TextField(blank=True, null=True, verbose_name="Previous Treatment Details")
     disease_category = models.ForeignKey(DiseaseCategory, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="Disease Category", related_name='clinical_episodes')
     diagnosis = models.CharField(max_length=255, blank=True, null=True, verbose_name="Episode Diagnosis")
+    diagnosis_certainty = models.CharField(
+        max_length=20, choices=DIAGNOSIS_CERTAINTY_CHOICES, default='Provisional', verbose_name="Diagnosis Status"
+    )
     diagnosis_ref = models.ForeignKey(Diagnosis, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="Linked Diagnosis", related_name='clinical_episodes')
     secondary_diagnoses = models.TextField(blank=True, null=True, verbose_name="Additional / Secondary Diagnoses")
+    additional_diagnoses = models.JSONField(default=list, blank=True, verbose_name="Additional Diagnoses (Structured)")
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='Draft')
     
     discussion_purpose = models.ForeignKey(DiscussionPurpose, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="MDT Discussion Purpose", related_name='clinical_episodes')
@@ -630,6 +638,46 @@ class ClinicalDetails(models.Model):
 
     def __str__(self):
         return f"Clinical #{self.clinical_id} - {self.patient.name} ({self.status})"
+
+    @staticmethod
+    def _normalize_certainty(value):
+        return 'Final' if str(value or '').strip().lower() == 'final' else 'Provisional'
+
+    def get_additional_diagnoses_list(self):
+        """
+        Returns structured additional diagnoses [{'diagnosis': ..., 'certainty': 'Provisional'|'Final'}].
+        Falls back cleanly to legacy semicolon/newline-separated secondary_diagnoses text.
+        """
+        items = []
+        raw_list = self.additional_diagnoses if isinstance(self.additional_diagnoses, list) else []
+        for entry in raw_list:
+            if not isinstance(entry, dict):
+                continue
+            text = str(entry.get('diagnosis') or '').strip()
+            if not text:
+                continue
+            items.append({
+                'diagnosis': text,
+                'certainty': self._normalize_certainty(entry.get('certainty')),
+            })
+        if items:
+            return items
+
+        legacy = (self.secondary_diagnoses or '').strip()
+        if not legacy:
+            return []
+        for part in [p.strip() for chunk in legacy.splitlines() for p in chunk.split(';') if p.strip()]:
+            cert = 'Provisional'
+            lower_part = part.lower()
+            if lower_part.endswith('(final)'):
+                cert = 'Final'
+                part = part[:-7].strip()
+            elif lower_part.endswith('(provisional)'):
+                cert = 'Provisional'
+                part = part[:-13].strip()
+            if part:
+                items.append({'diagnosis': part, 'certainty': cert})
+        return items
 
     @property
     def discussion_purpose_display(self):
@@ -771,6 +819,10 @@ class MDTConsensus(models.Model):
         ('Draft', 'Draft'),
         ('Scheduled', 'Scheduled'),
         ('Approved', 'Approved'),
+    ]
+    DIAGNOSIS_CERTAINTY_CHOICES = [
+        ('Provisional', 'Provisional'),
+        ('Final', 'Final'),
     ]
 
     consensus_id = models.AutoField(primary_key=True)

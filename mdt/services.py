@@ -198,6 +198,7 @@ def snapshot_consensus_state(consensus, clinical):
         'consensus': consensus.consensus or '',
         'followup_actions': consensus.followup_actions or '',
         'diagnosis': clinical.diagnosis or '',
+        'diagnosis_certainty': clinical.diagnosis_certainty or 'Provisional',
         'disease_category': clinical.disease_category.name if clinical.disease_category else '',
         'secondary_diagnoses': clinical.secondary_diagnoses or '',
     }

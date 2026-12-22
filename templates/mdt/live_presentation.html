@@ -23,7 +23,7 @@
     </div>
     <div class="d-flex flex-wrap gap-4 mt-2 pt-2 border-top border-secondary small">
       <div>Category: <strong class="text-white">{{ clinical.disease_category.name|default:patient.disease_category.name|default:"—" }}</strong></div>
-      <div>Diagnosis: <strong class="text-warning">{{ clinical.diagnosis|default:patient.diagnosis }}</strong></div>
+      <div>Diagnosis: <strong class="text-warning">{{ clinical.diagnosis|default:patient.diagnosis }}</strong>{% if clinical.diagnosis %} <span class="badge {% if clinical.diagnosis_certainty == 'Final' %}bg-success{% else %}bg-warning text-dark{% endif %} ms-1" style="font-size: 0.68rem;">{{ clinical.diagnosis_certainty|default:"Provisional" }}</span>{% endif %}</div>
       {% if clinical.secondary_diagnoses or patient.secondary_diagnoses %}
       <div>Additional Diag: <span class="text-light">{{ clinical.secondary_diagnoses|default:patient.secondary_diagnoses }}</span></div>
       {% endif %}

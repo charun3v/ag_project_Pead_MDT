@@ -113,7 +113,10 @@
       </div>
       <div class="col-6">
         <div>Registered Diagnosis: <strong>{{ patient.diagnosis|default:"—" }}</strong></div>
-        <div>Episode Diagnosis: <strong class="text-dark">{{ clinical.diagnosis|default:"—" }}</strong></div>
+        <div>Episode Diagnosis: <strong class="text-dark">{{ clinical.diagnosis|default:"—" }}</strong>{% if clinical.diagnosis %} <span class="text-muted small">({{ clinical.diagnosis_certainty|default:"Provisional" }})</span>{% endif %}</div>
+        {% if clinical.secondary_diagnoses %}
+        <div>Additional Diagnoses: <strong>{{ clinical.secondary_diagnoses }}</strong></div>
+        {% endif %}
         <div>Stage: <strong>{{ clinical.stage|default:"Not specified" }}</strong></div>
         <div>Primary Site: <strong>{{ patient.primary_treatment_site|default:"—" }} ({{ patient.laterality|default:"—" }})</strong></div>
       </div>

@@ -2133,3 +2133,65 @@ class DashboardAndStartMDTTests(TestCase):
         self.assertEqual(resp_dash.context['stats']['pending_mdt'], 0)
         self.assertEqual(resp_dash.context['stats']['recent_count'], 1)
 
+    def test_diagnosis_certainty_and_multiple_additional_diagnoses(self):
+        # 1. Create episode with Provisional primary diagnosis and 2 additional tagged diagnoses
+        resp_create = self.client.post(reverse('clinical_create', args=[self.patient.mr_no]), {
+            'action': 'save_draft',
+            'diagnosis': 'Classic Medulloblastoma',
+            'diagnosis_certainty': 'Provisional',
+            'additional_diagnoses_submitted': '1',
+            'additional_diagnosis_text': ['Posterior fossa syndrome', 'Obstructive hydrocephalus'],
+            'additional_diagnosis_certainty': ['Provisional', 'Final'],
+            'height': '120.0',
+            'weight': '22.0',
+            'discussion_purpose': str(self.purpose.purpose_id),
+        })
+        self.assertEqual(resp_create.status_code, 302)
+        clin = ClinicalDetails.objects.filter(patient=self.patient, diagnosis='Classic Medulloblastoma').first()
+        self.assertIsNotNone(clin)
+        self.assertEqual(clin.diagnosis_certainty, 'Provisional')
+        self.assertEqual(clin.additional_diagnoses, [
+            {'diagnosis': 'Posterior fossa syndrome', 'certainty': 'Provisional'},
+            {'diagnosis': 'Obstructive hydrocephalus', 'certainty': 'Final'},
+        ])
+        self.assertEqual(
+            clin.secondary_diagnoses,
+            'Posterior fossa syndrome (Provisional); Obstructive hydrocephalus (Final)'
+        )
+
+        # 2. Clinical form renders divided sections, + button, and saved tagged rows
+        resp_edit = self.client.get(reverse('clinical_edit', args=[clin.clinical_id]))
+        self.assertEqual(resp_edit.status_code, 200)
+        self.assertContains(resp_edit, 'Oncologic Diagnosis &amp; Staging')
+        self.assertContains(resp_edit, 'History &amp; Physical Examination')
+        self.assertContains(resp_edit, 'btnAddDiagnosisRow')
+        self.assertContains(resp_edit, 'Posterior fossa syndrome')
+        self.assertContains(resp_edit, 'Obstructive hydrocephalus')
+
+        # 3. Update primary diagnosis to Final and remove one additional diagnosis
+        resp_update = self.client.post(reverse('clinical_edit', args=[clin.clinical_id]), {
+            'action': 'save_draft',
+            'diagnosis': 'Classic Medulloblastoma',
+            'diagnosis_certainty': 'Final',
+            'additional_diagnoses_submitted': '1',
+            'additional_diagnosis_text': ['Obstructive hydrocephalus'],
+            'additional_diagnosis_certainty': ['Final'],
+            'height': '120.0',
+            'weight': '22.0',
+            'discussion_purpose': str(self.purpose.purpose_id),
+        })
+        self.assertEqual(resp_update.status_code, 302)
+        clin.refresh_from_db()
+        self.assertEqual(clin.diagnosis_certainty, 'Final')
+        self.assertEqual(clin.additional_diagnoses, [
+            {'diagnosis': 'Obstructive hydrocephalus', 'certainty': 'Final'},
+        ])
+        self.assertEqual(clin.secondary_diagnoses, 'Obstructive hydrocephalus (Final)')
+
+        # 4. Legacy secondary_diagnoses text parses cleanly without additional_diagnoses JSON
+        legacy_clin = ClinicalDetails(secondary_diagnoses='Lung metastasis (Final); Anemia')
+        self.assertEqual(legacy_clin.get_additional_diagnoses_list(), [
+            {'diagnosis': 'Lung metastasis', 'certainty': 'Final'},
+            {'diagnosis': 'Anemia', 'certainty': 'Provisional'},
+        ])
+
