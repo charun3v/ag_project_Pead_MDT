@@ -2365,4 +2365,43 @@ class DashboardAndStartMDTTests(TestCase):
         self.assertEqual(resp_pt.status_code, 200)
         self.assertContains(resp_pt, reverse('report_clinical_summary', args=[clin.clinical_id]))
         self.assertContains(resp_pt, 'bi-file-earmark-pdf-fill')
+        # Patient history table stacks each purpose vertically
+        self.assertContains(resp_pt, '<div class="fw-semibold text-primary">Surgical Planning</div>')
+        self.assertContains(resp_pt, '<div class="fw-semibold text-primary">Radiotherapy Planning</div>')
+
+        # 5. Scheduled MDT views (MDT By Date, Dashboard, Consensus Form, Live Presentation) also stack all selected purposes
+        from django.utils import timezone
+        today = timezone.localdate()
+        clin.date_mdt_planned = today
+        clin.status = 'Scheduled'
+        clin.save(update_fields=['date_mdt_planned', 'status'])
+
+        resp_sched = self.client.get(
+            reverse('mdt_by_date') + f'?from_date={today.isoformat()}&to_date={today.isoformat()}'
+        )
+        self.assertEqual(resp_sched.status_code, 200)
+        self.assertContains(resp_sched, '<div class="fw-semibold text-primary">Surgical Planning</div>')
+        self.assertContains(resp_sched, '<div class="fw-semibold text-primary mb-1">Radiotherapy Planning</div>')
+        self.assertNotContains(resp_sched, 'Surgical Planning, Radiotherapy Planning')
+
+        resp_dash = self.client.get(reverse('dashboard'))
+        self.assertEqual(resp_dash.status_code, 200)
+        self.assertContains(resp_dash, '<small class="text-muted d-block">Surgical Planning</small>')
+        self.assertContains(resp_dash, '<small class="text-muted d-block">Radiotherapy Planning</small>')
+
+        cons = MDTConsensus.objects.create(
+            clinical_details=clin,
+            mdt_id=f'MDT-MULTI-{clin.clinical_id}',
+            status='Draft',
+        )
+        resp_cons = self.client.get(reverse('consensus_edit', args=[cons.consensus_id]))
+        self.assertEqual(resp_cons.status_code, 200)
+        self.assertContains(resp_cons, '<div class="fw-bold text-primary" style="font-size: 0.82rem;">Surgical Planning</div>')
+        self.assertContains(resp_cons, '<div class="fw-bold text-primary" style="font-size: 0.82rem;">Radiotherapy Planning</div>')
+
+        resp_live = self.client.get(reverse('live_presentation', args=[cons.consensus_id]))
+        self.assertEqual(resp_live.status_code, 200)
+        self.assertContains(resp_live, '<span class="badge bg-primary">Surgical Planning</span>')
+        self.assertContains(resp_live, '<span class="badge bg-primary">Radiotherapy Planning</span>')
+
 

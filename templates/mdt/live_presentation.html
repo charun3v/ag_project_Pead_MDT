@@ -23,7 +23,7 @@
       </div>
     </div>
     <div class="d-flex flex-wrap gap-4 mt-2 pt-2 border-top border-secondary small">
-      <div>Category: <strong class="text-white">{{ clinical.disease_category.name|default:patient.disease_category.name|default:"—" }}</strong></div>
+      <div>Category: <strong class="text-white">{% if clinical.disease_category %}{{ clinical.disease_category.name }}{% elif patient.disease_category %}{{ patient.disease_category.name }}{% else %}—{% endif %}</strong></div>
       <div>Diagnosis: <strong class="text-warning">{{ clinical.diagnosis|default:patient.diagnosis }}</strong>{% if clinical.diagnosis %} <span class="badge {% if clinical.diagnosis_certainty == 'Final' %}bg-success{% else %}bg-warning text-dark{% endif %} ms-1" style="font-size: 0.68rem;">{{ clinical.diagnosis_certainty|default:"Provisional" }}</span>{% endif %}</div>
       {% if clinical.secondary_diagnoses or patient.secondary_diagnoses %}
       <div>Additional Diag: <span class="text-light">{{ clinical.secondary_diagnoses|default:patient.secondary_diagnoses }}</span></div>
@@ -47,7 +47,17 @@
           <div class="mb-3">
             <h6 class="text-muted fw-bold small text-uppercase mb-1">MDT Discussion Intent:</h6>
             <div class="p-2 bg-light rounded border">
-              <span class="badge bg-primary mb-1">{{ clinical.discussion_purpose_display }}</span>
+              {% with clin_purposes=clinical.get_selected_purposes %}
+                {% if clin_purposes %}
+                  <div class="d-flex flex-column align-items-start gap-1 mb-1">
+                    {% for dp in clin_purposes %}
+                      <span class="badge bg-primary">{{ dp.name }}</span>
+                    {% endfor %}
+                  </div>
+                {% else %}
+                  <span class="badge bg-primary mb-1">{{ clinical.discussion_purpose_display }}</span>
+                {% endif %}
+              {% endwith %}
               <p class="mb-0 fw-semibold text-dark">{{ clinical.mdt_discussion_for|default:"General staging and management planning." }}</p>
             </div>
           </div>

@@ -95,7 +95,17 @@
           <div class="mb-2">
             <span class="text-muted d-block fw-semibold" style="font-size: 0.72rem;">MDT Discussion Purpose & Questions:</span>
             <div class="p-1 rounded bg-light border">
-              <div class="fw-bold text-primary mb-1" style="font-size: 0.82rem;">{{ clinical.discussion_purpose_display }}</div>
+              {% with clinical_purposes=clinical.get_selected_purposes %}
+                {% if clinical_purposes %}
+                  <div class="mb-1">
+                    {% for dp in clinical_purposes %}
+                      <div class="fw-bold text-primary" style="font-size: 0.82rem;">{{ dp.name }}</div>
+                    {% endfor %}
+                  </div>
+                {% else %}
+                  <div class="fw-bold text-primary mb-1" style="font-size: 0.82rem;">{{ clinical.discussion_purpose_display }}</div>
+                {% endif %}
+              {% endwith %}
               <div>{{ clinical.mdt_discussion_for|default:"General multidisciplinary consensus and management planning." }}</div>
             </div>
           </div>

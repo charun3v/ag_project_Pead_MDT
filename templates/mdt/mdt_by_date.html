@@ -209,9 +209,15 @@
               {% else %}—{% endif %}
             </td>
             <td>
-              {% if ep.discussion_purpose %}
-              <div class="fw-semibold text-primary mb-1">{{ ep.discussion_purpose.name }}</div>
-              {% endif %}
+              {% with ep_purposes=ep.get_selected_purposes %}
+                {% if ep_purposes %}
+                  {% for dp in ep_purposes %}
+                    <div class="fw-semibold text-primary{% if forloop.last %} mb-1{% endif %}">{{ dp.name }}</div>
+                  {% endfor %}
+                {% else %}
+                  <div class="fw-semibold text-primary mb-1">{{ ep.discussion_purpose_display }}</div>
+                {% endif %}
+              {% endwith %}
               {% if ep.mdt_discussion_for %}
               <div class="text-dark small text-truncate" style="max-width: 300px;" title="{{ ep.mdt_discussion_for }}">
                 {{ ep.mdt_discussion_for }}
