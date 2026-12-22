@@ -125,7 +125,7 @@
           <strong style="font-size: 12.5pt; color: #0d3b66;">{{ patient.mr_no }}</strong>
         </div>
         <div>Sex: <strong>{{ patient.get_sex_display }}</strong> &bull; DOB: <strong>{{ patient.date_of_birth|date:"d-M-Y" }}</strong></div>
-        <div>Age at Presentation: <strong>{{ patient.format_age }}</strong></div>
+        <div>Present Age: <strong>{{ patient.format_age }}</strong></div>
       </div>
       <div class="col-6">
         <div>Registered Diagnosis: <strong>{{ patient.diagnosis|default:"—" }}</strong></div>
@@ -149,11 +149,9 @@
   </div>
 
   <!-- Clinical Presentation & History -->
-  <div class="section-title">Clinical Presentation & MDT Intent</div>
+  <div class="section-title">Clinical Presentation & History</div>
   <div class="small mb-2">
     {% if clinical.examination_date %}<div class="mb-1"><strong>Date of Examination:</strong> {{ clinical.examination_date|date:"d-M-Y" }}</div>{% endif %}
-    <div class="mb-1"><strong>MDT Discussion Purpose:</strong> {{ clinical.discussion_purpose_display }}</div>
-    <div class="mb-1"><strong>Specific Clinical Questions for MDT Panel:</strong> {{ clinical.mdt_discussion_for|default:"General consensus and treatment sequencing." }}</div>
     <div class="mb-1"><strong>Presenting Complaints:</strong> {{ clinical.presenting_complaints|default:"None entered." }}</div>
     <div class="mb-1"><strong>Physical Findings:</strong> {{ clinical.examination_findings|default:"None entered." }}</div>
     {% if clinical.prev_tx_history %}
@@ -194,6 +192,24 @@
     {% empty %}
     <div class="text-muted fst-italic py-1">No diagnostic investigations recorded for this case.</div>
     {% endfor %}
+  </div>
+
+  <!-- MDT Purpose & Clinical Questions (At the End) -->
+  <div class="section-title">MDT Purpose</div>
+  <div class="small mb-2">
+    <div class="mb-1">
+      <strong>MDT Discussion Purpose:</strong>
+      {% with selected_purposes=clinical.get_selected_purposes %}
+        {% if selected_purposes %}
+          {% for dp in selected_purposes %}
+            <div class="ps-3">{{ dp.name }}</div>
+          {% endfor %}
+        {% else %}
+          <div class="ps-3">{{ clinical.discussion_purpose_display }}</div>
+        {% endif %}
+      {% endwith %}
+    </div>
+    <div class="mb-1"><strong>Specific Clinical Questions for MDT Panel:</strong> {{ clinical.mdt_discussion_for|default:"General consensus and treatment sequencing." }}</div>
   </div>
 
   <!-- Signature Section -->

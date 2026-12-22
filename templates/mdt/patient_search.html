@@ -187,9 +187,17 @@
               {% endif %}
             </td>
             <td>
-              <div class="fw-semibold text-primary mb-1">{{ ep.discussion_purpose_display }}</div>
+              {% with ep_purposes=ep.get_selected_purposes %}
+                {% if ep_purposes %}
+                  {% for dp in ep_purposes %}
+                    <div class="fw-semibold text-primary">{{ dp.name }}</div>
+                  {% endfor %}
+                {% else %}
+                  <div class="fw-semibold text-primary mb-1">{{ ep.discussion_purpose_display }}</div>
+                {% endif %}
+              {% endwith %}
               {% if ep.mdt_discussion_for %}
-              <div class="text-muted small text-truncate" style="max-width: 180px;">{{ ep.mdt_discussion_for }}</div>
+              <div class="text-muted small text-truncate mt-1" style="max-width: 180px;">{{ ep.mdt_discussion_for }}</div>
               {% endif %}
             </td>
             <td class="text-center">

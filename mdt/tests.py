@@ -2340,10 +2340,20 @@ class DashboardAndStartMDTTests(TestCase):
         self.assertContains(resp_pdf, 'Calibri')
         self.assertContains(resp_pdf, 'font-size: 10pt;')
         self.assertContains(resp_pdf, 'line-height: 1.5;')
+        self.assertContains(resp_pdf, 'Present Age:')
+        self.assertNotContains(resp_pdf, 'Age at Presentation:')
+        self.assertContains(resp_pdf, '<div class="section-title">MDT Purpose</div>')
         self.assertContains(resp_pdf, 'MDT Discussion Purpose:')
-        self.assertContains(resp_pdf, 'Surgical Planning, Radiotherapy Planning')
+        self.assertContains(resp_pdf, '<div class="ps-3">Surgical Planning</div>')
+        self.assertContains(resp_pdf, '<div class="ps-3">Radiotherapy Planning</div>')
         self.assertContains(resp_pdf, 'Specific Clinical Questions for MDT Panel:')
         self.assertContains(resp_pdf, 'Timing of CSI after resection')
+        # MDT Purpose appears after Diagnostic Investigations Summary
+        pdf_html = resp_pdf.content.decode('utf-8')
+        self.assertGreater(
+            pdf_html.index('MDT Purpose'),
+            pdf_html.index('Diagnostic Investigations Summary')
+        )
 
         # 4. Patient directory and detail history table both expose PDF button
         resp_dir = self.client.get(reverse('patient_search'))
