@@ -127,6 +127,7 @@ class PeadMDTTests(TestCase):
             'diagnosis': 'Neuroblastoma Stage 4',
             'height': 90.0,
             'weight': 14.0,
+            'examination_date': date.today().strftime('%Y-%m-%d'),
             'stage': 'Stage 4',
             'discussion_purpose': self.purpose.purpose_id,
             'prev_tx_history': 'Prior chemo completed cycle 2',
@@ -597,6 +598,7 @@ class PeadMDTTests(TestCase):
             'diagnosis': 'Ewings Sarcoma Pelvis',
             'height': 110.0,
             'weight': 18.0,
+            'examination_date': date.today().strftime('%Y-%m-%d'),
             'stage': 'Localized',
             'discussion_purpose': self.purpose.purpose_id,
             'prev_tx_history': 'None',
@@ -1974,6 +1976,7 @@ class PeadMDTUploadAndPhotoTests(TestCase):
         exam_photo, raw_size = self._make_large_jpeg('lesion_exam.jpg', size=(2400, 1800))
         resp_create = c_client.post(reverse('clinical_create', args=[patient.mr_no]), {
             'diagnosis': 'Rhabdomyosarcoma',
+            'examination_date': date.today().strftime('%Y-%m-%d'),
             'examination_findings': 'Left orbital swelling 3cm',
             'date_mdt_planned': (date.today() + timedelta(days=5)).strftime('%Y-%m-%d'),
             'clinical_photos': [exam_photo],
@@ -2110,6 +2113,7 @@ class DashboardAndStartMDTTests(TestCase):
         resp_create = self.client.post(reverse('clinical_create', args=[self.patient.mr_no]), {
             'action': 'start_mdt',
             'diagnosis': 'Wilms Tumor Stage II',
+            'examination_date': date.today().strftime('%Y-%m-%d'),
             'height': '105.0',
             'weight': '17.0',
             'discussion_purpose': str(self.purpose.purpose_id),
@@ -2139,6 +2143,7 @@ class DashboardAndStartMDTTests(TestCase):
             'action': 'save_draft',
             'diagnosis': 'Classic Medulloblastoma',
             'diagnosis_certainty': 'Provisional',
+            'examination_date': date.today().strftime('%Y-%m-%d'),
             'additional_diagnoses_submitted': '1',
             'additional_diagnosis_text': ['Posterior fossa syndrome', 'Obstructive hydrocephalus'],
             'additional_diagnosis_certainty': ['Provisional', 'Final'],
@@ -2173,6 +2178,7 @@ class DashboardAndStartMDTTests(TestCase):
             'action': 'save_draft',
             'diagnosis': 'Classic Medulloblastoma',
             'diagnosis_certainty': 'Final',
+            'examination_date': date.today().strftime('%Y-%m-%d'),
             'additional_diagnoses_submitted': '1',
             'additional_diagnosis_text': ['Obstructive hydrocephalus'],
             'additional_diagnosis_certainty': ['Final'],
@@ -2194,4 +2200,96 @@ class DashboardAndStartMDTTests(TestCase):
             {'diagnosis': 'Lung metastasis', 'certainty': 'Final'},
             {'diagnosis': 'Anemia', 'certainty': 'Provisional'},
         ])
+
+    def test_exam_date_imaging_context_dblclick_edit_and_save_mdt_purpose(self):
+        # 1. GET clinical_create has no default examination_date; POST without it is rejected
+        resp_get = self.client.get(reverse('clinical_create', args=[self.patient.mr_no]))
+        self.assertEqual(resp_get.status_code, 200)
+        self.assertIsNone(resp_get.context['form'].initial.get('examination_date'))
+        self.assertContains(resp_get, '#f0fdf4')  # pastel green Diagnosis section
+        self.assertContains(resp_get, '#fff7ed')  # pastel orange MDT Purpose section
+
+        resp_missing_exam = self.client.post(reverse('clinical_create', args=[self.patient.mr_no]), {
+            'action': 'save_draft',
+            'diagnosis': 'Should Not Save Without Exam Date',
+            'discussion_purpose': str(self.purpose.purpose_id),
+        })
+        self.assertEqual(resp_missing_exam.status_code, 200)
+        self.assertFalse(ClinicalDetails.objects.filter(diagnosis='Should Not Save Without Exam Date').exists())
+
+        # 2. Valid POST with examination_date succeeds
+        exam_day = (date.today() - timedelta(days=1)).strftime('%Y-%m-%d')
+        resp_ok = self.client.post(reverse('clinical_create', args=[self.patient.mr_no]), {
+            'action': 'save_draft',
+            'diagnosis': 'Medulloblastoma',
+            'examination_date': exam_day,
+            'discussion_purpose': str(self.purpose.purpose_id),
+        })
+        self.assertEqual(resp_ok.status_code, 302)
+        clin = ClinicalDetails.objects.filter(patient=self.patient, diagnosis='Medulloblastoma').first()
+        self.assertIsNotNone(clin)
+        self.assertEqual(clin.examination_date.strftime('%Y-%m-%d'), exam_day)
+
+        # 3. Add Imaging with Context -> double-click edit renders -> edit updates context -> blocked after approval
+        img_type = ImagingType.objects.create(name='MRI')
+        img_site = ImagingSite.objects.create(name='Brain')
+        resp_add_img = self.client.post(reverse('investigation_add', args=[clin.clinical_id, 'imaging']), {
+            'imaging_date': date.today().strftime('%Y-%m-%d'),
+            'imaging_type': str(img_type.id),
+            'site': str(img_site.id),
+            'context': 'Pre Op',
+            'details': 'Posterior fossa mass',
+            'impression': 'Medulloblastoma',
+        })
+        self.assertEqual(resp_add_img.status_code, 302)
+        img = ImagingInvestigation.objects.get(clinical_details=clin)
+        self.assertEqual(img.context, 'Pre Op')
+
+        resp_clin_page = self.client.get(reverse('clinical_edit', args=[clin.clinical_id]))
+        self.assertContains(resp_clin_page, 'Pre Op')
+        self.assertContains(resp_clin_page, 'openEditInvestigationModal(this)')
+
+        resp_edit_img = self.client.post(reverse('investigation_edit', args=['imaging', img.id]), {
+            'imaging_date': date.today().strftime('%Y-%m-%d'),
+            'imaging_type': str(img_type.id),
+            'site': str(img_site.id),
+            'context': 'Post-op',
+            'details': 'Post-resection cavity',
+            'impression': 'No residual tumor',
+        })
+        self.assertEqual(resp_edit_img.status_code, 302)
+        img.refresh_from_db()
+        self.assertEqual(img.context, 'Post-op')
+        self.assertEqual(img.impression, 'No residual tumor')
+
+        # 4. Dedicated Save MDT Purpose updates Clinical Summary PDF immediately
+        alt_purpose = DiscussionPurpose.objects.create(name='Radiology / Imaging Review', display_order=2)
+        resp_purpose = self.client.post(reverse('clinical_edit', args=[clin.clinical_id]), {
+            'action': 'save_mdt_purpose',
+            'discussion_purpose': str(alt_purpose.purpose_id),
+            'mdt_discussion_for': 'Check residual disease and spinal mets',
+        })
+        self.assertEqual(resp_purpose.status_code, 302)
+        resp_summary = self.client.get(reverse('report_clinical_summary', args=[clin.clinical_id]))
+        self.assertEqual(resp_summary.status_code, 200)
+        self.assertContains(resp_summary, 'Radiology / Imaging Review')
+        self.assertContains(resp_summary, 'Check residual disease and spinal mets')
+        self.assertContains(resp_summary, 'Post-op')
+
+        # 5. Once MDT is Approved/Finalized, double-click edit is disabled and investigation_edit is blocked
+        clin.status = 'Approved'
+        clin.save()
+        resp_locked_page = self.client.get(reverse('clinical_edit', args=[clin.clinical_id]))
+        self.assertNotContains(resp_locked_page, 'ondblclick="openEditInvestigationModal(this)"')
+        resp_edit_blocked = self.client.post(reverse('investigation_edit', args=['imaging', img.id]), {
+            'imaging_date': date.today().strftime('%Y-%m-%d'),
+            'imaging_type': str(img_type.id),
+            'site': str(img_site.id),
+            'context': 'Post chemo',
+            'details': 'Should not update',
+            'impression': 'Should not update',
+        })
+        self.assertEqual(resp_edit_blocked.status_code, 302)
+        img.refresh_from_db()
+        self.assertEqual(img.context, 'Post-op')
 

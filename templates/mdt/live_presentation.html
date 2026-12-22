@@ -9,8 +9,9 @@
     <div class="d-flex flex-wrap justify-content-between align-items-center">
       <div>
         <span class="badge bg-danger text-white me-2 px-2 py-1 uppercase"><i class="bi bi-broadcast me-1"></i> LIVE MDT SESSION</span>
-        <span class="fs-4 fw-bold me-3">{{ patient.name }}</span>
-        <span class="badge bg-light text-dark fs-6 me-2">MR: {{ patient.mr_no }}</span>
+        <span class="fs-4 fw-bold me-2">{{ patient.name }}</span>
+        <span class="text-white-50 fs-4 me-2">|</span>
+        <span class="fs-4 fw-bold text-white me-3">MR No: {{ patient.mr_no }}</span>
         <span class="badge bg-secondary fs-6 me-2">{{ patient.get_sex_display }}</span>
         <span class="badge bg-info text-dark fs-6 me-2">Age: {{ patient.format_age }}</span>
       </div>

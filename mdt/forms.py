@@ -45,7 +45,7 @@ class ClinicalDetailsForm(forms.ModelForm):
     class Meta:
         model = ClinicalDetails
         fields = [
-            'height', 'weight', 'stage', 'disease_category', 'diagnosis', 'diagnosis_certainty',
+            'height', 'weight', 'examination_date', 'stage', 'disease_category', 'diagnosis', 'diagnosis_certainty',
             'secondary_diagnoses', 'date_mdt_planned',
             'presenting_complaints', 'examination_findings',
             'prev_tx_history', 'discussion_purpose', 'mdt_discussion_for'
@@ -58,6 +58,7 @@ class ClinicalDetailsForm(forms.ModelForm):
             'secondary_diagnoses': forms.Textarea(attrs={'class': 'form-control form-control-sm', 'rows': 2, 'id': 'id_secondary_diagnoses', 'placeholder': 'Additional or secondary diagnoses (e.g. metastasis, concurrent condition)...'}),
             'height': forms.NumberInput(attrs={'class': 'form-control form-control-sm', 'step': '0.1', 'id': 'id_height', 'placeholder': 'cm'}),
             'weight': forms.NumberInput(attrs={'class': 'form-control form-control-sm', 'step': '0.1', 'id': 'id_weight', 'placeholder': 'kg'}),
+            'examination_date': forms.DateInput(format='%Y-%m-%d', attrs={'class': 'form-control form-control-sm', 'type': 'date', 'id': 'id_examination_date'}),
             'presenting_complaints': forms.Textarea(attrs={'class': 'form-control form-control-sm', 'rows': 3, 'placeholder': 'Presenting symptoms, duration, clinical course...'}),
             'examination_findings': forms.Textarea(attrs={'class': 'form-control form-control-sm', 'rows': 3, 'placeholder': 'General vitals, systemic examination and local physical findings...'}),
             'prev_tx_history': forms.Textarea(attrs={'class': 'form-control form-control-sm', 'rows': 3, 'placeholder': 'Prior chemotherapy protocols, surgical resections, radiotherapy details, and treatment response...'}),
@@ -73,6 +74,8 @@ class ClinicalDetailsForm(forms.ModelForm):
         self.fields['discussion_purpose'].queryset = DiscussionPurpose.objects.filter(is_active=True).order_by('display_order', 'name')
         self.fields['discussion_purpose'].empty_label = "-- Select MDT Discussion Purpose --"
         self.fields['diagnosis_certainty'].required = False
+        self.fields['examination_date'].required = True
+        self.fields['examination_date'].error_messages['required'] = 'Date of Examination is mandatory.'
 
     def clean_diagnosis_certainty(self):
         val = (self.cleaned_data.get('diagnosis_certainty') or '').strip()
@@ -151,11 +154,16 @@ class ImagingInvestigationForm(forms.ModelForm):
 
     class Meta:
         model = ImagingInvestigation
-        fields = ['imaging_date', 'imaging_type', 'site', 'details', 'impression', 'attachment', 'linked_to_mdt']
+        fields = ['imaging_date', 'imaging_type', 'site', 'context', 'details', 'impression', 'attachment', 'linked_to_mdt']
         widgets = {
             'imaging_date': forms.DateInput(attrs={'class': 'form-control form-control-sm', 'type': 'date'}),
             'imaging_type': forms.Select(attrs={'class': 'form-select form-select-sm'}),
             'site': forms.Select(attrs={'class': 'form-select form-select-sm'}),
+            'context': forms.TextInput(attrs={
+                'class': 'form-control form-control-sm',
+                'list': 'imagingContextOptions',
+                'placeholder': 'Pre Op, Post-op, Post chemo',
+            }),
             'attachment': forms.FileInput(attrs={'class': 'form-control form-control-sm'}),
             'linked_to_mdt': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
         }

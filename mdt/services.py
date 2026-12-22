@@ -256,6 +256,7 @@ def get_consolidated_investigations(clinical_details):
         })
 
     for i in clinical_details.imaging_tests.select_related('imaging_type', 'site').all():
+        ctx_str = f" [{i.context}]" if i.context else ""
         inv_list.append({
             'id': i.id,
             'date': i.imaging_date,
@@ -263,7 +264,8 @@ def get_consolidated_investigations(clinical_details):
             'category_short': 'Imaging',
             'badge_class': 'bg-primary-subtle text-primary border border-primary-subtle',
             'icon': 'bi-camera-fill',
-            'type': f"{i.imaging_type.name} • {i.site.name}",
+            'type': f"{i.imaging_type.name} • {i.site.name}{ctx_str}",
+            'context': i.context or '',
             'details': i.details,
             'impression': i.impression or '',
             'attachment': i.attachment,

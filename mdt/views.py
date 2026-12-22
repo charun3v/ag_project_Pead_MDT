@@ -1262,6 +1262,10 @@ def clinical_create(request, mr_no):
                     msg += f" {photo_count} clinical photo(s) attached."
                 messages.success(request, msg)
                 return redirect('clinical_edit', clinical_id=clinical.clinical_id)
+        else:
+            for field, errs in form.errors.items():
+                for err in errs:
+                    messages.error(request, f"{field}: {err}")
     else:
         initial_purpose = DiscussionPurpose.objects.filter(is_active=True).first()
         primary_diag = patient.get_primary_diagnosis()
@@ -1377,6 +1381,10 @@ def clinical_create_followup(request, mr_no, prev_clinical_id):
                     msg += f" {photo_count} clinical photo(s) attached."
                 messages.success(request, msg)
                 return redirect('clinical_edit', clinical_id=clinical.clinical_id)
+        else:
+            for field, errs in form.errors.items():
+                for err in errs:
+                    messages.error(request, f"{field}: {err}")
     else:
         primary_diag = patient.get_primary_diagnosis()
         initial = {
@@ -1506,6 +1514,28 @@ def clinical_edit(request, clinical_id):
                 f"Record is locked (past {lock_info['lock_time_str']} on scheduled date {clinical.date_mdt_planned}). "
                 f"Only Administrators can edit directly, or authorized clinicians may Re-schedule MDT with a reason."
             )
+            return redirect('clinical_edit', clinical_id=clinical.clinical_id)
+
+        # 3B. Dedicated Save MDT Purpose & Clinical Questions (updates summary PDF immediately)
+        elif action == 'save_mdt_purpose':
+            purpose_id = request.POST.get('discussion_purpose', '').strip()
+            purpose_obj = DiscussionPurpose.objects.filter(purpose_id=purpose_id, is_active=True).first() if purpose_id.isdigit() else None
+            clinical.discussion_purpose = purpose_obj
+            clinical.mdt_discussion_for = request.POST.get('mdt_discussion_for', '').strip()
+            planned_str = request.POST.get('date_mdt_planned', '').strip()
+            update_fields = ['discussion_purpose', 'mdt_discussion_for']
+            if planned_str:
+                try:
+                    clinical.date_mdt_planned = datetime.strptime(planned_str, '%Y-%m-%d').date()
+                    update_fields.append('date_mdt_planned')
+                except ValueError:
+                    pass
+            clinical.save(update_fields=update_fields)
+            write_audit_log(
+                request.user, "SAVE_MDT_PURPOSE", "tblClinicalDetails", patient.mr_no,
+                f"ClinicalID: {clinical.clinical_id} | Purpose: {clinical.discussion_purpose_display}"
+            )
+            messages.success(request, f"MDT Purpose '{clinical.discussion_purpose_display}' saved. Clinical Summary PDF is updated.")
             return redirect('clinical_edit', clinical_id=clinical.clinical_id)
 
         # 4. Save Draft
@@ -1777,6 +1807,53 @@ def investigation_add(request, clinical_id, inv_type):
             messages.success(request, f"{inv_type.capitalize()} investigation recorded successfully.")
         else:
             messages.error(request, f"Error saving investigation: {f.errors}")
+
+    return redirect('clinical_edit', clinical_id=clinical_id)
+
+
+@require_POST
+@login_required
+def investigation_edit(request, inv_type, inv_id):
+    if not can_edit_investigations(request.user):
+        messages.error(request, "Permission denied: your role cannot edit investigations.")
+        return redirect('dashboard')
+    spec_map = {
+        'blood': (BloodInvestigation, BloodInvestigationForm),
+        'imaging': (ImagingInvestigation, ImagingInvestigationForm),
+        'pathology': (PathologyInvestigation, PathologyInvestigationForm),
+        'molecular': (MolecularInvestigation, MolecularInvestigationForm),
+    }
+    spec = spec_map.get(inv_type)
+    if not spec:
+        return redirect('dashboard')
+    model_cls, form_cls = spec
+    item = get_object_or_404(model_cls, id=inv_id)
+    clinical = item.clinical_details
+    clinical_id = clinical.clinical_id
+
+    if clinical.is_finalized:
+        messages.error(request, "Cannot edit investigations: MDT is already approved/finalized.")
+        return redirect('clinical_edit', clinical_id=clinical_id)
+
+    lock_info = clinical.get_lock_status(request.user)
+    if not lock_info['can_edit']:
+        messages.error(
+            request,
+            f"Cannot modify investigations: Clinical presentation is locked (past {lock_info['lock_time_str']} on {clinical.date_mdt_planned}). "
+            f"Re-schedule MDT to make edits."
+        )
+        return redirect('clinical_edit', clinical_id=clinical_id)
+
+    f = form_cls(request.POST, request.FILES, instance=item)
+    if f.is_valid():
+        inv = f.save()
+        write_audit_log(
+            request.user, f"EDIT_{inv_type.upper()}", f"tbl{inv_type.capitalize()}",
+            clinical.patient.mr_no, f"Updated ID: {inv.id} on ClinicalID: {clinical_id}"
+        )
+        messages.success(request, f"{inv_type.capitalize()} investigation updated successfully.")
+    else:
+        messages.error(request, f"Error updating investigation: {f.errors}")
 
     return redirect('clinical_edit', clinical_id=clinical_id)
 

@@ -602,6 +602,7 @@ class ClinicalDetails(models.Model):
     
     height = models.FloatField(null=True, blank=True, verbose_name="Height (cm)")
     weight = models.FloatField(null=True, blank=True, verbose_name="Weight (kg)")
+    examination_date = models.DateField(null=True, blank=True, verbose_name="Date of Examination")
     stage = models.CharField(max_length=100, blank=True, null=True)
     presenting_complaints = models.TextField(blank=True, null=True, verbose_name="Presenting Complaints")
     examination_findings = models.TextField(blank=True, null=True, verbose_name="Examination Findings")
@@ -1117,6 +1118,7 @@ class ImagingInvestigation(InvestigationProvenanceMixin, models.Model):
     imaging_date = models.DateField(verbose_name="Imaging Date")
     imaging_type = models.ForeignKey(ImagingType, on_delete=models.PROTECT, verbose_name="Modality")
     site = models.ForeignKey(ImagingSite, on_delete=models.PROTECT, verbose_name="Anatomical Site")
+    context = models.CharField(max_length=120, blank=True, default='', verbose_name="Clinical Context")
     details = models.TextField(verbose_name="Radiology Findings")
     impression = models.TextField(default='', verbose_name="Overall Imaging Impression / Conclusion")
     attachment = models.FileField(upload_to='investigations/imaging/', null=True, blank=True, verbose_name="Imaging / Report File")
