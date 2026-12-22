@@ -73,6 +73,7 @@ class ClinicalDetailsForm(forms.ModelForm):
         self.fields['disease_category'].empty_label = "-- Select Disease Category --"
         self.fields['discussion_purpose'].queryset = DiscussionPurpose.objects.filter(is_active=True).order_by('display_order', 'name')
         self.fields['discussion_purpose'].empty_label = "-- Select MDT Discussion Purpose --"
+        self.fields['discussion_purpose'].required = False
         self.fields['diagnosis_certainty'].required = False
         self.fields['examination_date'].required = True
         self.fields['examination_date'].error_messages['required'] = 'Date of Examination is mandatory.'

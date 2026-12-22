@@ -6,8 +6,9 @@
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <style>
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
-      font-size: 11pt;
+      font-family: Calibri, "Carlito", "Segoe UI", Arial, sans-serif;
+      font-size: 10pt;
+      line-height: 1.5;
       color: #111;
       background: #f8fafc;
       padding: 20px;
@@ -19,26 +20,39 @@
       padding: 30px;
       border: 1px solid #cbd5e1;
       box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+      font-size: 10pt;
+      line-height: 1.5;
+    }
+    .report-sheet .small,
+    .report-sheet p,
+    .report-sheet div {
+      line-height: 1.5;
+    }
+    .report-sheet .small {
+      font-size: 10pt !important;
     }
     .header-institution {
       font-size: 14pt;
       font-weight: 700;
       color: #1e3a8a;
       letter-spacing: 0.5px;
+      line-height: 1.3;
     }
     .header-sub {
       font-size: 11pt;
       font-weight: 600;
       color: #334155;
+      line-height: 1.3;
     }
     .meta-box {
       border: 1px solid #cbd5e1;
       background-color: #f8fafc;
       padding: 8px 12px;
       font-size: 10pt;
+      line-height: 1.5;
     }
     .section-title {
-      font-size: 10.5pt;
+      font-size: 11pt;
       font-weight: 700;
       color: #1e3a8a;
       border-bottom: 1.5px solid #1e3a8a;
@@ -46,11 +60,13 @@
       margin-top: 14px;
       margin-bottom: 6px;
       text-transform: uppercase;
+      line-height: 1.3;
     }
     table.table-bordered th, table.table-bordered td {
       border: 1px solid #cbd5e1 !important;
       padding: 4px 8px;
-      font-size: 9.5pt;
+      font-size: 10pt;
+      line-height: 1.5;
     }
     @media print {
       body {
@@ -136,8 +152,8 @@
   <div class="section-title">Clinical Presentation & MDT Intent</div>
   <div class="small mb-2">
     {% if clinical.examination_date %}<div class="mb-1"><strong>Date of Examination:</strong> {{ clinical.examination_date|date:"d-M-Y" }}</div>{% endif %}
-    <div class="mb-1"><strong>Discussion Purpose:</strong> {{ clinical.discussion_purpose_display }}</div>
-    <div class="mb-1"><strong>Specific Questions for Panel:</strong> {{ clinical.mdt_discussion_for|default:"General consensus and treatment sequencing." }}</div>
+    <div class="mb-1"><strong>MDT Discussion Purpose:</strong> {{ clinical.discussion_purpose_display }}</div>
+    <div class="mb-1"><strong>Specific Clinical Questions for MDT Panel:</strong> {{ clinical.mdt_discussion_for|default:"General consensus and treatment sequencing." }}</div>
     <div class="mb-1"><strong>Presenting Complaints:</strong> {{ clinical.presenting_complaints|default:"None entered." }}</div>
     <div class="mb-1"><strong>Physical Findings:</strong> {{ clinical.examination_findings|default:"None entered." }}</div>
     {% if clinical.prev_tx_history %}
@@ -161,7 +177,7 @@
 
   <!-- Investigations -->
   <div class="section-title">Diagnostic Investigations Summary</div>
-  <div class="small p-2 bg-light rounded border mb-2" style="font-size: 9.5pt; line-height: 1.5;">
+  <div class="small p-2 bg-light rounded border mb-2" style="font-size: 10pt; line-height: 1.5;">
     {% for inv in investigations %}
     <div class="mb-2 {% if not forloop.last %}pb-2 border-bottom border-secondary-subtle{% endif %}">
       <div>

@@ -382,7 +382,7 @@ def dashboard(request):
         date_mdt_planned__lte=ten_days_later,
     ).exclude(
         consensus__status='Approved'
-    ).select_related('patient', 'consensus', 'discussion_purpose').order_by('date_mdt_planned', 'clinical_id')
+    ).select_related('patient', 'consensus', 'discussion_purpose').prefetch_related('discussion_purposes').order_by('date_mdt_planned', 'clinical_id')
 
     # 2. Recent Conducted MDTs (Approved consensus, top 10, non-deleted)
     recent_mdts = MDTConsensus.objects.filter(
@@ -457,12 +457,24 @@ def patient_search(request):
     if selected_patient:
         patient_history = ClinicalDetails.objects.filter(
             patient=selected_patient, soft_deleted=False
-        ).select_related('consensus', 'disease_category', 'discussion_purpose').order_by('-clinical_id')
+        ).select_related('consensus', 'disease_category', 'discussion_purpose').prefetch_related('discussion_purposes').order_by('-clinical_id')
         patient_reports = selected_patient.uploaded_reports.filter(soft_deleted=False).select_related('report_type')
     else:
         patient_reports = []
         if not query and not mr:
-            all_patients = active_pts.prefetch_related('clinical_episodes', 'diagnoses').order_by('-entered_on')
+            all_patients = list(active_pts.prefetch_related('clinical_episodes', 'diagnoses').order_by('-entered_on'))
+            for p in all_patients:
+                active_eps = [ep for ep in p.clinical_episodes.all() if not ep.soft_deleted]
+                active_eps.sort(key=lambda ep: ep.clinical_id, reverse=True)
+                p.latest_active_clinical = active_eps[0] if active_eps else None
+                p.active_clinical_count = len(active_eps)
+        elif patient_matches:
+            patient_matches = list(patient_matches.prefetch_related('clinical_episodes'))
+            for p in patient_matches:
+                active_eps = [ep for ep in p.clinical_episodes.all() if not ep.soft_deleted]
+                active_eps.sort(key=lambda ep: ep.clinical_id, reverse=True)
+                p.latest_active_clinical = active_eps[0] if active_eps else None
+                p.active_clinical_count = len(active_eps)
 
     context = {
         'query': query,
@@ -1036,7 +1048,7 @@ def mdt_by_date_view(request):
         date_mdt_planned__range=[start_date, end_date]
     ).select_related(
         'patient', 'consensus', 'disease_category', 'discussion_purpose'
-    ).order_by('date_mdt_planned', 'clinical_id')
+    ).prefetch_related('discussion_purposes').order_by('date_mdt_planned', 'clinical_id')
 
     # Also find if any consensus was conducted in this date range
     conducted_consensus = MDTConsensus.objects.filter(
@@ -1198,6 +1210,33 @@ def _apply_additional_diagnoses_from_post(request, clinical):
     clinical.secondary_diagnoses = "; ".join(f"{it['diagnosis']} ({it['certainty']})" for it in items)
 
 
+def _extract_discussion_purposes_from_post(request):
+    """
+    Extracts selected DiscussionPurpose objects from POST.
+    Supports multi-select checkboxes (`discussion_purposes`) and legacy single select (`discussion_purpose`).
+    """
+    raw_ids = [v.strip() for v in request.POST.getlist('discussion_purposes') if str(v).strip().isdigit()]
+    if not raw_ids and request.POST.get('discussion_purposes_submitted') != '1':
+        single = request.POST.get('discussion_purpose', '').strip()
+        if single.isdigit():
+            raw_ids = [single]
+    if not raw_ids:
+        return []
+    return list(
+        DiscussionPurpose.objects.filter(purpose_id__in=[int(x) for x in raw_ids], is_active=True).order_by('display_order', 'name')
+    )
+
+
+def _apply_discussion_purposes_from_post(request, clinical):
+    """Persists multi-select discussion_purposes and keeps legacy discussion_purpose FK synced."""
+    selected = _extract_discussion_purposes_from_post(request)
+    primary = selected[0] if selected else None
+    if clinical.discussion_purpose_id != (primary.purpose_id if primary else None):
+        clinical.discussion_purpose = primary
+        clinical.save(update_fields=['discussion_purpose'])
+    clinical.discussion_purposes.set(selected)
+
+
 @login_required
 def clinical_create(request, mr_no):
     if not can_edit_clinical(request.user):
@@ -1217,6 +1256,7 @@ def clinical_create(request, mr_no):
                 clinical.entered_by = request.user.username
                 _apply_additional_diagnoses_from_post(request, clinical)
                 clinical.save()
+                _apply_discussion_purposes_from_post(request, clinical)
 
                 photo_count, photo_errs = _save_clinical_photos(request, clinical)
                 for err in photo_errs:
@@ -1289,6 +1329,12 @@ def clinical_create(request, mr_no):
     else:
         additional_diagnoses_rows = ClinicalDetails(secondary_diagnoses=patient.secondary_diagnoses).get_additional_diagnoses_list()
 
+    if request.method == 'POST':
+        selected_purpose_ids = [p.purpose_id for p in _extract_discussion_purposes_from_post(request)]
+    else:
+        first_p = DiscussionPurpose.objects.filter(is_active=True).first()
+        selected_purpose_ids = [first_p.purpose_id] if first_p else []
+
     return render(request, 'mdt/clinical_form.html', {
         'form': form,
         'patient': patient,
@@ -1296,6 +1342,7 @@ def clinical_create(request, mr_no):
         'is_editable': True,
         'last_height_info': last_height_info,
         'additional_diagnoses_rows': additional_diagnoses_rows,
+        'selected_purpose_ids': selected_purpose_ids,
         'uploaded_reports': uploaded_reports_qs,
         'uploaded_report_sections': group_patient_reports_by_type(uploaded_reports_qs),
         'report_types': _get_active_report_types(),
@@ -1334,6 +1381,7 @@ def clinical_create_followup(request, mr_no, prev_clinical_id):
                 clinical.entered_by = request.user.username
                 _apply_additional_diagnoses_from_post(request, clinical)
                 clinical.save()
+                _apply_discussion_purposes_from_post(request, clinical)
 
                 photo_count, photo_errs = _save_clinical_photos(request, clinical)
                 for err in photo_errs:
@@ -1409,6 +1457,13 @@ def clinical_create_followup(request, mr_no, prev_clinical_id):
     else:
         additional_diagnoses_rows = ClinicalDetails(secondary_diagnoses=patient.secondary_diagnoses).get_additional_diagnoses_list()
 
+    prev_purpose_ids = prev_clinical.get_selected_purpose_ids()
+    if request.method == 'POST':
+        selected_purpose_ids = [p.purpose_id for p in _extract_discussion_purposes_from_post(request)]
+    else:
+        first_p = DiscussionPurpose.objects.filter(is_active=True).first()
+        selected_purpose_ids = [first_p.purpose_id] if first_p else []
+
     prev_data = {
         'disease_category': str(prev_clinical.disease_category_id or ''),
         'diagnosis': prev_clinical.diagnosis or '',
@@ -1422,6 +1477,7 @@ def clinical_create_followup(request, mr_no, prev_clinical_id):
         'examination_findings': prev_clinical.examination_findings or '',
         'prev_tx_history': prev_clinical.prev_tx_history or '',
         'discussion_purpose': str(prev_clinical.discussion_purpose_id or ''),
+        'discussion_purposes': [str(pid) for pid in prev_purpose_ids],
         'mdt_discussion_for': prev_clinical.mdt_discussion_for or '',
     }
 
@@ -1435,6 +1491,7 @@ def clinical_create_followup(request, mr_no, prev_clinical_id):
         'is_editable': True,
         'last_height_info': last_height_info,
         'additional_diagnoses_rows': additional_diagnoses_rows,
+        'selected_purpose_ids': selected_purpose_ids,
         'prev_clinical': prev_clinical,
         'prev_consensus': prev_consensus,
         'prev_data': prev_data,
@@ -1518,9 +1575,8 @@ def clinical_edit(request, clinical_id):
 
         # 3B. Dedicated Save MDT Purpose & Clinical Questions (updates summary PDF immediately)
         elif action == 'save_mdt_purpose':
-            purpose_id = request.POST.get('discussion_purpose', '').strip()
-            purpose_obj = DiscussionPurpose.objects.filter(purpose_id=purpose_id, is_active=True).first() if purpose_id.isdigit() else None
-            clinical.discussion_purpose = purpose_obj
+            selected = _extract_discussion_purposes_from_post(request)
+            clinical.discussion_purpose = selected[0] if selected else None
             clinical.mdt_discussion_for = request.POST.get('mdt_discussion_for', '').strip()
             planned_str = request.POST.get('date_mdt_planned', '').strip()
             update_fields = ['discussion_purpose', 'mdt_discussion_for']
@@ -1531,10 +1587,13 @@ def clinical_edit(request, clinical_id):
                 except ValueError:
                     pass
             clinical.save(update_fields=update_fields)
+            clinical.discussion_purposes.set(selected)
             write_audit_log(
                 request.user, "SAVE_MDT_PURPOSE", "tblClinicalDetails", patient.mr_no,
                 f"ClinicalID: {clinical.clinical_id} | Purpose: {clinical.discussion_purpose_display}"
             )
+            if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+                return JsonResponse({'ok': True, 'purpose_display': clinical.discussion_purpose_display})
             messages.success(request, f"MDT Purpose '{clinical.discussion_purpose_display}' saved. Clinical Summary PDF is updated.")
             return redirect('clinical_edit', clinical_id=clinical.clinical_id)
 
@@ -1546,6 +1605,7 @@ def clinical_edit(request, clinical_id):
                 if c.status not in ['Scheduled', 'Approved']:
                     c.status = 'Draft'
                 c.save()
+                _apply_discussion_purposes_from_post(request, c)
                 photo_count, photo_errs = _save_clinical_photos(request, c)
                 for err in photo_errs:
                     messages.warning(request, err)
@@ -1580,6 +1640,7 @@ def clinical_edit(request, clinical_id):
                     if not c.date_mdt_planned:
                         c.date_mdt_planned = get_next_mdt_date()
                     c.save()
+                    _apply_discussion_purposes_from_post(request, c)
                     _photo_count, photo_errs = _save_clinical_photos(request, c)
                     for err in photo_errs:
                         messages.warning(request, err)
@@ -1620,6 +1681,7 @@ def clinical_edit(request, clinical_id):
                         return redirect('clinical_edit', clinical_id=clinical.clinical_id)
 
                     c.save()
+                    _apply_discussion_purposes_from_post(request, c)
                     _photo_count, photo_errs = _save_clinical_photos(request, c)
                     for err in photo_errs:
                         messages.warning(request, err)
@@ -1682,6 +1744,11 @@ def clinical_edit(request, clinical_id):
         'is_approved': is_approved,
         'last_height_info': last_height_info,
         'additional_diagnoses_rows': additional_diagnoses_rows,
+        'selected_purpose_ids': (
+            [p.purpose_id for p in _extract_discussion_purposes_from_post(request)]
+            if request.method == 'POST'
+            else clinical.get_selected_purpose_ids()
+        ),
         'clinical_photos': clinical.clinical_photos.filter(soft_deleted=False),
         'uploaded_reports': uploaded_reports_qs,
         'uploaded_report_sections': group_patient_reports_by_type(uploaded_reports_qs),
@@ -1903,7 +1970,7 @@ def consensus_edit(request, consensus_id):
         messages.error(request, "Permission denied: clinical staff access required.")
         return redirect('dashboard')
     consensus = get_object_or_404(
-        MDTConsensus.objects.select_related('clinical_details', 'clinical_details__patient'),
+        MDTConsensus.objects.select_related('clinical_details', 'clinical_details__patient', 'clinical_details__discussion_purpose').prefetch_related('clinical_details__discussion_purposes'),
         consensus_id=consensus_id, clinical_details__soft_deleted=False
     )
     clinical = consensus.clinical_details
@@ -2093,7 +2160,7 @@ def live_presentation(request, consensus_id):
         messages.error(request, "Permission denied: clinical staff access required.")
         return redirect('dashboard')
     consensus = get_object_or_404(
-        MDTConsensus.objects.select_related('clinical_details', 'clinical_details__patient'),
+        MDTConsensus.objects.select_related('clinical_details', 'clinical_details__patient', 'clinical_details__discussion_purpose').prefetch_related('clinical_details__discussion_purposes'),
         consensus_id=consensus_id, clinical_details__soft_deleted=False
     )
     clinical = consensus.clinical_details
@@ -2192,7 +2259,7 @@ def report_clinical_summary(request, clinical_id):
     if not can_view_clinical(request.user):
         return HttpResponseForbidden("Access Denied: Clinical staff authorization required.")
     clinical = get_object_or_404(
-        ClinicalDetails.objects.select_related('patient'),
+        ClinicalDetails.objects.select_related('patient', 'discussion_purpose').prefetch_related('discussion_purposes'),
         clinical_id=clinical_id, soft_deleted=False
     )
     patient = clinical.patient
@@ -2214,7 +2281,7 @@ def report_mdt_full(request, consensus_id):
     if not can_view_clinical(request.user):
         return HttpResponseForbidden("Access Denied: Clinical staff authorization required.")
     consensus = get_object_or_404(
-        MDTConsensus.objects.select_related('clinical_details', 'clinical_details__patient'),
+        MDTConsensus.objects.select_related('clinical_details', 'clinical_details__patient', 'clinical_details__discussion_purpose').prefetch_related('clinical_details__discussion_purposes'),
         consensus_id=consensus_id, clinical_details__soft_deleted=False
     )
     clinical = consensus.clinical_details

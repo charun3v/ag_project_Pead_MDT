@@ -206,9 +206,9 @@
         </div>
       </div>
 
-      <!-- Section 2: History & Physical Examination -->
-      <div class="p-3 mb-2 rounded border bg-white">
-        <div class="d-flex justify-content-between align-items-center pb-2 mb-3 border-bottom">
+      <!-- Section 2: History & Physical Examination (Light Pastel Blue) -->
+      <div class="p-3 mb-2 rounded border" style="background-color: #eff6ff; border-color: #bfdbfe !important;">
+        <div class="d-flex justify-content-between align-items-center pb-2 mb-3 border-bottom" style="border-bottom-color: #bfdbfe !important;">
           <span class="fw-bold text-secondary small text-uppercase" style="letter-spacing: 0.04em;">
             <i class="bi bi-clipboard2-pulse text-primary me-1"></i> History &amp; Physical Examination
           </span>
@@ -454,7 +454,7 @@
                 <tr>
                   <th class="bg-light text-secondary text-nowrap py-1 px-2">Purpose</th>
                   <td class="py-1 px-2">
-                    <span class="text-dark fw-semibold">{{ prev_clinical.discussion_purpose.name|default:"General Deliberation" }}</span>
+                    <span class="text-dark fw-semibold">{{ prev_clinical.discussion_purpose_display|default:"General Deliberation" }}</span>
                     {% if prev_clinical.mdt_discussion_for %}
                       <div class="text-muted small mt-0">{{ prev_clinical.mdt_discussion_for }}</div>
                     {% endif %}
@@ -1054,12 +1054,12 @@
       <small class="fw-semibold" style="color: #9a3412;">Multidisciplinary Review Planning</small>
     </div>
     <div class="card-body p-2" style="background-color: #fff7ed;">
-      <!-- MDT Discussion Purpose & Specific Clinical Questions (Below Investigations Hub) -->
+      <!-- MDT Discussion Purpose (Multi-Selection) & Specific Clinical Questions -->
       <div class="row g-2 mb-2 align-items-end">
-        <div class="col-12 col-md-4">
+        <div class="col-12 col-md-5">
           <div class="d-flex justify-content-between align-items-center mb-1">
-            <label class="form-label-compact mb-0" for="{{ form.discussion_purpose.id_for_label }}">
-              <i class="bi bi-tag text-primary me-1"></i> MDT Discussion Purpose
+            <label class="form-label-compact mb-0">
+              <i class="bi bi-tag text-primary me-1"></i> MDT Discussion Purpose <span class="text-muted fw-normal" style="font-size: 0.7rem;">(Select one or more)</span>
             </label>
             {% if user_is_admin %}
             <div class="d-flex gap-2 align-items-center">
@@ -1069,9 +1069,21 @@
             </div>
             {% endif %}
           </div>
-          {{ form.discussion_purpose }}
+          <input type="hidden" name="discussion_purposes_submitted" value="1">
+          <div id="purposeMultiContainer" class="d-flex flex-wrap gap-1 p-2 rounded border bg-white" style="max-height: 110px; overflow-y: auto;">
+            {% for p in discussion_purposes %}
+            <label class="form-check form-check-inline d-inline-flex align-items-center gap-1 m-0 px-2 py-1 rounded border bg-light" data-purpose-id="{{ p.purpose_id }}" style="cursor: pointer; font-size: 0.76rem;">
+              <input class="form-check-input m-0 purpose-multi-checkbox" type="checkbox" name="discussion_purposes" value="{{ p.purpose_id }}"
+                     {% if p.purpose_id in selected_purpose_ids %}checked{% endif %}
+                     {% if not is_editable and not is_new %}disabled{% endif %}>
+              <span class="text-dark fw-semibold">{{ p.name }}</span>
+            </label>
+            {% empty %}
+            <span class="text-muted small">No active purposes configured.</span>
+            {% endfor %}
+          </div>
         </div>
-        <div class="col-12 col-md-6">
+        <div class="col-12 col-md-5">
           <label class="form-label-compact" for="{{ form.mdt_discussion_for.id_for_label }}">
             <i class="bi bi-question-circle text-primary me-1"></i> Specific Clinical Questions for MDT Panel
           </label>
@@ -1175,8 +1187,8 @@
           <i class="bi bi-arrow-left me-1"></i> Back to Patient
         </a>
         {% if clinical.clinical_id %}
-        <a href="{% url 'report_clinical_summary' clinical.clinical_id %}" target="_blank" class="btn btn-outline-dark btn-sm">
-          <i class="bi bi-printer me-1"></i> Print Clinical Summary
+        <a href="{% url 'report_clinical_summary' clinical.clinical_id %}" target="_blank" class="btn btn-outline-dark btn-sm" {% if is_editable %}onclick="return openClinicalSummaryPdf(event, this.href);"{% endif %}>
+          <i class="bi bi-file-earmark-pdf-fill text-danger me-1"></i> Print Clinical Summary
         </a>
         {% if user_is_admin %}
         <a href="{% url 'clinical_delete' clinical.clinical_id %}" class="btn btn-outline-danger btn-sm">
@@ -1754,7 +1766,7 @@ document.addEventListener('DOMContentLoaded', function() {
   const btnAdd = document.getElementById('btnAddPurpose');
   const inputName = document.getElementById('newPurposeName');
   const alertBox = document.getElementById('purposeAlert');
-  const purposeSelect = document.getElementById('id_discussion_purpose');
+  const purposeMultiContainer = document.getElementById('purposeMultiContainer');
   const purposeList = document.getElementById('purposeList');
 
   // Drag and drop reordering via SortableJS
@@ -1773,16 +1785,14 @@ document.addEventListener('DOMContentLoaded', function() {
           if (numSpan) numSpan.textContent = '#' + (idx + 1);
         });
 
-        // Dynamically reorder options in the select dropdown to match
-        if (purposeSelect) {
-          const currentVal = purposeSelect.value;
+        // Dynamically reorder multi-select purpose chips to match
+        if (purposeMultiContainer) {
           orderIds.forEach(function(id) {
-            const opt = purposeSelect.querySelector('option[value="' + id + '"]');
-            if (opt) {
-              purposeSelect.appendChild(opt);
+            const chip = purposeMultiContainer.querySelector('label[data-purpose-id="' + id + '"]');
+            if (chip) {
+              purposeMultiContainer.appendChild(chip);
             }
           });
-          purposeSelect.value = currentVal;
         }
 
         // Persist new order via AJAX
@@ -1840,12 +1850,26 @@ document.addEventListener('DOMContentLoaded', function() {
         if (data.error) {
           showAlert(data.error, 'danger');
         } else {
-          // Add to select and select it
-          let opt = document.createElement('option');
-          opt.value = data.id;
-          opt.text = data.name;
-          opt.selected = true;
-          purposeSelect.appendChild(opt);
+          // Add to multi-select purpose chips and check it
+          if (purposeMultiContainer) {
+            const lbl = document.createElement('label');
+            lbl.className = 'form-check form-check-inline d-inline-flex align-items-center gap-1 m-0 px-2 py-1 rounded border bg-light';
+            lbl.setAttribute('data-purpose-id', data.id);
+            lbl.style.cursor = 'pointer';
+            lbl.style.fontSize = '0.76rem';
+            const cb = document.createElement('input');
+            cb.className = 'form-check-input m-0 purpose-multi-checkbox';
+            cb.type = 'checkbox';
+            cb.name = 'discussion_purposes';
+            cb.value = String(data.id);
+            cb.checked = true;
+            const txt = document.createElement('span');
+            txt.className = 'text-dark fw-semibold';
+            txt.textContent = data.name || '';
+            lbl.appendChild(cb);
+            lbl.appendChild(txt);
+            purposeMultiContainer.appendChild(lbl);
+          }
 
           // Add to list in modal with drag handle and data-id
           const emptyMsg = purposeList.querySelector('.empty-msg');
@@ -1959,9 +1983,15 @@ function prepopulateFromPreviousMDT() {
       const el = document.getElementById('id_prev_tx_history');
       if (el) el.value = data.prev_tx_history;
     }
-    if (data.discussion_purpose) {
-      const el = document.getElementById('id_discussion_purpose');
-      if (el) el.value = data.discussion_purpose;
+    if (Array.isArray(data.discussion_purposes)) {
+      const wanted = new Set(data.discussion_purposes.map(String));
+      document.querySelectorAll('.purpose-multi-checkbox').forEach(cb => {
+        cb.checked = wanted.has(String(cb.value));
+      });
+    } else if (data.discussion_purpose) {
+      document.querySelectorAll('.purpose-multi-checkbox').forEach(cb => {
+        cb.checked = (String(cb.value) === String(data.discussion_purpose));
+      });
     }
     if (data.mdt_discussion_for) {
       const el = document.getElementById('id_mdt_discussion_for');
@@ -2245,6 +2275,39 @@ function openEditInvestigationModal(rowEl) {
   }
 
   new bootstrap.Modal(modalEl).show();
+}
+
+function openClinicalSummaryPdf(event, pdfUrl) {
+  const form = document.getElementById('clinicalForm');
+  if (!form) return true;
+  if (event) event.preventDefault();
+  const pdfWin = window.open('about:blank', '_blank');
+  const fd = new FormData();
+  const csrf = form.querySelector('input[name="csrfmiddlewaretoken"]');
+  if (csrf) fd.append('csrfmiddlewaretoken', csrf.value);
+  fd.append('action', 'save_mdt_purpose');
+  fd.append('discussion_purposes_submitted', '1');
+  form.querySelectorAll('input[name="discussion_purposes"]:checked').forEach(cb => {
+    fd.append('discussion_purposes', cb.value);
+  });
+  const qEl = form.querySelector('[name="mdt_discussion_for"]');
+  if (qEl) fd.append('mdt_discussion_for', qEl.value);
+  const dEl = form.querySelector('[name="date_mdt_planned"]');
+  if (dEl && !dEl.disabled && dEl.value) fd.append('date_mdt_planned', dEl.value);
+
+  fetch(window.location.href, {
+    method: 'POST',
+    body: fd,
+    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+  })
+  .finally(() => {
+    if (pdfWin) {
+      pdfWin.location.href = pdfUrl;
+    } else {
+      window.open(pdfUrl, '_blank');
+    }
+  });
+  return false;
 }
 
 function loadRecordedDiagnosis(selectEl) {

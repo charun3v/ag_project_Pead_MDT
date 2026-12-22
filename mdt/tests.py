@@ -2293,3 +2293,66 @@ class DashboardAndStartMDTTests(TestCase):
         img.refresh_from_db()
         self.assertEqual(img.context, 'Post-op')
 
+    def test_pastel_blue_multi_purpose_calibri_pdf_and_patient_pdf_icon(self):
+        p2 = DiscussionPurpose.objects.create(name='Surgical Planning', display_order=2)
+        p3 = DiscussionPurpose.objects.create(name='Radiotherapy Planning', display_order=3)
+
+        # 1. Create episode with multiple selected MDT discussion purposes
+        resp_create = self.client.post(reverse('clinical_create', args=[self.patient.mr_no]), {
+            'action': 'save_draft',
+            'diagnosis': 'Ependymoma',
+            'examination_date': date.today().strftime('%Y-%m-%d'),
+            'discussion_purposes_submitted': '1',
+            'discussion_purposes': [str(self.purpose.purpose_id), str(p2.purpose_id)],
+            'mdt_discussion_for': 'Assess safe maximal resection margins',
+        })
+        self.assertEqual(resp_create.status_code, 302)
+        clin = ClinicalDetails.objects.filter(patient=self.patient, diagnosis='Ependymoma').first()
+        self.assertIsNotNone(clin)
+        self.assertEqual(
+            clin.discussion_purpose_display,
+            f"{self.purpose.name}, Surgical Planning"
+        )
+
+        # 2. Clinical page has pastel blue History/Exam section and multi-select checkboxes
+        resp_edit = self.client.get(reverse('clinical_edit', args=[clin.clinical_id]))
+        self.assertEqual(resp_edit.status_code, 200)
+        self.assertContains(resp_edit, '#eff6ff')
+        self.assertContains(resp_edit, 'purpose-multi-checkbox')
+        self.assertContains(resp_edit, 'openClinicalSummaryPdf')
+
+        # 3. AJAX save_mdt_purpose updates multi-select purposes and Clinical Summary PDF uses Calibri 10pt / 1.5
+        resp_ajax = self.client.post(
+            reverse('clinical_edit', args=[clin.clinical_id]),
+            {
+                'action': 'save_mdt_purpose',
+                'discussion_purposes_submitted': '1',
+                'discussion_purposes': [str(p2.purpose_id), str(p3.purpose_id)],
+                'mdt_discussion_for': 'Timing of CSI after resection',
+            },
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(resp_ajax.status_code, 200)
+        self.assertTrue(resp_ajax.json().get('ok'))
+
+        resp_pdf = self.client.get(reverse('report_clinical_summary', args=[clin.clinical_id]))
+        self.assertEqual(resp_pdf.status_code, 200)
+        self.assertContains(resp_pdf, 'Calibri')
+        self.assertContains(resp_pdf, 'font-size: 10pt;')
+        self.assertContains(resp_pdf, 'line-height: 1.5;')
+        self.assertContains(resp_pdf, 'MDT Discussion Purpose:')
+        self.assertContains(resp_pdf, 'Surgical Planning, Radiotherapy Planning')
+        self.assertContains(resp_pdf, 'Specific Clinical Questions for MDT Panel:')
+        self.assertContains(resp_pdf, 'Timing of CSI after resection')
+
+        # 4. Patient directory and detail history table both expose PDF button
+        resp_dir = self.client.get(reverse('patient_search'))
+        self.assertEqual(resp_dir.status_code, 200)
+        self.assertContains(resp_dir, reverse('report_clinical_summary', args=[clin.clinical_id]))
+        self.assertContains(resp_dir, 'bi-file-earmark-pdf-fill')
+
+        resp_pt = self.client.get(reverse('patient_search') + f'?mr={self.patient.mr_no}')
+        self.assertEqual(resp_pt.status_code, 200)
+        self.assertContains(resp_pt, reverse('report_clinical_summary', args=[clin.clinical_id]))
+        self.assertContains(resp_pt, 'bi-file-earmark-pdf-fill')
+

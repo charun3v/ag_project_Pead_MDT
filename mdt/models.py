@@ -618,6 +618,7 @@ class ClinicalDetails(models.Model):
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='Draft')
     
     discussion_purpose = models.ForeignKey(DiscussionPurpose, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="MDT Discussion Purpose", related_name='clinical_episodes')
+    discussion_purposes = models.ManyToManyField(DiscussionPurpose, blank=True, verbose_name="MDT Discussion Purposes", related_name='clinical_episodes_multi')
     discussion_category = models.CharField(max_length=100, blank=True, null=True, verbose_name="Legacy Discussion Category")
     mdt_discussion_for = models.TextField(blank=True, null=True, verbose_name="Specific Clinical Questions for MDT Panel")
     date_mdt_planned = models.DateField(null=True, blank=True, verbose_name="Planned MDT Date")
@@ -680,10 +681,23 @@ class ClinicalDetails(models.Model):
                 items.append({'diagnosis': part, 'certainty': cert})
         return items
 
+    def get_selected_purposes(self):
+        if self.pk:
+            multi = list(self.discussion_purposes.order_by('display_order', 'name'))
+            if multi:
+                return multi
+        if self.discussion_purpose:
+            return [self.discussion_purpose]
+        return []
+
+    def get_selected_purpose_ids(self):
+        return [p.purpose_id for p in self.get_selected_purposes()]
+
     @property
     def discussion_purpose_display(self):
-        if self.discussion_purpose:
-            return self.discussion_purpose.name
+        selected = self.get_selected_purposes()
+        if selected:
+            return ", ".join(p.name for p in selected)
         return self.discussion_category or "Initial Staging"
 
     @property

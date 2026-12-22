@@ -67,12 +67,17 @@
             <td>{{ p.diagnosis|default:"No diagnosis specified" }}</td>
             <td>{{ p.primary_treatment_site|default:"—" }} {% if p.laterality %}({{ p.laterality }}){% endif %}</td>
             <td class="text-center">
-              <span class="badge bg-light text-primary border fw-bold">{{ p.clinical_episodes.count }}</span>
+              <span class="badge bg-light text-primary border fw-bold">{{ p.active_clinical_count|default:p.clinical_episodes.count }}</span>
             </td>
             <td class="text-end text-nowrap">
               <a href="{% url 'patient_search' %}?mr={{ p.mr_no }}" class="btn btn-primary btn-sm py-0 px-2 fw-semibold" title="View Patient & MDT History">
                 <i class="bi bi-folder2-open me-1"></i> Open
               </a>
+              {% if p.latest_active_clinical %}
+              <a href="{% url 'report_clinical_summary' p.latest_active_clinical.clinical_id %}" target="_blank" class="btn btn-outline-danger btn-sm py-0 px-2" title="Open Clinical Summary PDF (with MDT Purpose)">
+                <i class="bi bi-file-earmark-pdf-fill"></i>
+              </a>
+              {% endif %}
               <a href="{% url 'patient_edit' p.mr_no %}" class="btn btn-outline-secondary btn-sm py-0 px-2" title="Edit Demographics">
                 <i class="bi bi-pencil"></i>
               </a>
@@ -234,6 +239,9 @@
             <td class="text-end text-nowrap">
               <a href="{% url 'clinical_edit' ep.clinical_id %}" class="btn btn-outline-secondary btn-sm py-0 px-2" title="Clinical Form & Investigations">
                 <i class="bi bi-file-earmark-medical me-1"></i> Clinical
+              </a>
+              <a href="{% url 'report_clinical_summary' ep.clinical_id %}" target="_blank" class="btn btn-outline-danger btn-sm py-0 px-2" title="Open Clinical Summary PDF (with MDT Purpose)">
+                <i class="bi bi-file-earmark-pdf-fill me-1"></i>PDF
               </a>
               {% if role_perms.can_reschedule_mdt and ep.date_mdt_planned and ep.status != 'Approved' and ep.consensus.status != 'Approved' and not ep.is_finalized %}
               <button type="button" class="btn btn-outline-warning btn-sm py-0 px-2" data-bs-toggle="modal" data-bs-target="#modalReschedule{{ ep.clinical_id }}" title="Re-schedule MDT Date">
@@ -476,13 +484,18 @@
             </td>
             <td>{{ p.primary_treatment_site|default:"—" }} {% if p.laterality %}({{ p.laterality }}){% endif %}</td>
             <td class="text-center">
-              <span class="badge bg-light text-primary border fw-bold">{{ p.clinical_episodes.count }}</span>
+              <span class="badge bg-light text-primary border fw-bold">{{ p.active_clinical_count|default:p.clinical_episodes.count }}</span>
             </td>
             <td>{{ p.entered_on|date:"d-M-Y"|default:"—" }}</td>
             <td class="text-end text-nowrap">
               <a href="{% url 'patient_search' %}?mr={{ p.mr_no }}" class="btn btn-outline-primary btn-sm py-0 px-2" title="View Patient Presentations & MDT History">
                 <i class="bi bi-folder2-open me-1"></i> Open
               </a>
+              {% if p.latest_active_clinical %}
+              <a href="{% url 'report_clinical_summary' p.latest_active_clinical.clinical_id %}" target="_blank" class="btn btn-outline-danger btn-sm py-0 px-2" title="Open Clinical Summary PDF (with MDT Purpose)">
+                <i class="bi bi-file-earmark-pdf-fill"></i>
+              </a>
+              {% endif %}
               <a href="{% url 'patient_edit' p.mr_no %}" class="btn btn-outline-secondary btn-sm py-0 px-2" title="Edit Patient Demographics">
                 <i class="bi bi-pencil"></i>
               </a>
