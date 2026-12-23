@@ -698,7 +698,7 @@ class ClinicalDetails(models.Model):
         selected = self.get_selected_purposes()
         if selected:
             return ", ".join(p.name for p in selected)
-        return self.discussion_category or "Initial Staging"
+        return self.discussion_category or ""
 
     @property
     def bsa(self):

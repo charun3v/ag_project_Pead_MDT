@@ -133,13 +133,25 @@ document.addEventListener('DOMContentLoaded', function () {
   let allowClinicalSubmit = false;
   const clinicalForm = document.getElementById('clinicalForm');
   if (clinicalForm) {
-    clinicalForm.querySelectorAll('button[type="submit"]').forEach(btn => {
+    const clearSyntheticAction = (targetForm) => {
+      targetForm.querySelectorAll('input[data-synthetic-action="1"]').forEach(el => el.remove());
+    };
+    document.querySelectorAll('#clinicalForm button[type="submit"], button[type="submit"][form="clinicalForm"]').forEach(btn => {
       btn.addEventListener('click', function () {
+        clearSyntheticAction(clinicalForm);
         allowClinicalSubmit = true;
       });
     });
 
+    clinicalForm.addEventListener('invalid', function () {
+      clearSyntheticAction(clinicalForm);
+      allowClinicalSubmit = false;
+    }, true);
+
     clinicalForm.addEventListener('submit', function (e) {
+      if (e.submitter && e.submitter.type === 'submit') {
+        allowClinicalSubmit = true;
+      }
       if (!allowClinicalSubmit) {
         e.preventDefault();
         e.stopPropagation();
@@ -213,11 +225,17 @@ document.addEventListener('DOMContentLoaded', function () {
     allowClinicalSubmit = true;
     const form = document.getElementById('clinicalForm');
     if (!form) return;
-    let actionInput = form.querySelector('input[name="action"]');
+    const saveBtn = form.querySelector('button[type="submit"][name="action"][value="save_draft"]');
+    if (saveBtn && form.requestSubmit) {
+      form.requestSubmit(saveBtn);
+      return;
+    }
+    let actionInput = form.querySelector('input[data-synthetic-action="1"]');
     if (!actionInput) {
       actionInput = document.createElement('input');
       actionInput.type = 'hidden';
       actionInput.name = 'action';
+      actionInput.setAttribute('data-synthetic-action', '1');
       form.appendChild(actionInput);
     }
     actionInput.value = 'save_draft';
@@ -229,11 +247,12 @@ document.addEventListener('DOMContentLoaded', function () {
     const form = document.getElementById('consensusForm');
     if (!form) return;
     const isOverride = form.querySelector('input[name="admin_override"]');
-    let actionInput = form.querySelector('input[name="action"]');
+    let actionInput = form.querySelector('input[data-synthetic-action="1"]');
     if (!actionInput) {
       actionInput = document.createElement('input');
       actionInput.type = 'hidden';
       actionInput.name = 'action';
+      actionInput.setAttribute('data-synthetic-action', '1');
       form.appendChild(actionInput);
     }
     actionInput.value = isOverride ? 'admin_override_save' : 'save_draft';

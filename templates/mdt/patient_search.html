@@ -192,7 +192,7 @@
                   {% for dp in ep_purposes %}
                     <div class="fw-semibold text-primary">{{ dp.name }}</div>
                   {% endfor %}
-                {% else %}
+                {% elif ep.discussion_purpose_display %}
                   <div class="fw-semibold text-primary mb-1">{{ ep.discussion_purpose_display }}</div>
                 {% endif %}
               {% endwith %}

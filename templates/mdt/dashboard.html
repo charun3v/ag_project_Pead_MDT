@@ -120,7 +120,7 @@
                         <small class="text-muted d-block">{{ dp.name }}</small>
                       {% endfor %}
                     {% else %}
-                      <small class="text-muted d-block">{{ m.discussion_purpose_display }}</small>
+                      <small class="text-muted d-block">{{ m.discussion_purpose_display|default:"—" }}</small>
                     {% endif %}
                   {% endwith %}
                 </td>

@@ -54,11 +54,11 @@
                       <span class="badge bg-primary">{{ dp.name }}</span>
                     {% endfor %}
                   </div>
-                {% else %}
+                {% elif clinical.discussion_purpose_display %}
                   <span class="badge bg-primary mb-1">{{ clinical.discussion_purpose_display }}</span>
                 {% endif %}
               {% endwith %}
-              <p class="mb-0 fw-semibold text-dark">{{ clinical.mdt_discussion_for|default:"General staging and management planning." }}</p>
+              {% if clinical.mdt_discussion_for %}<p class="mb-0 fw-semibold text-dark">{{ clinical.mdt_discussion_for }}</p>{% endif %}
             </div>
           </div>
 

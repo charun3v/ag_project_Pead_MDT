@@ -107,7 +107,7 @@
   <!-- Key Identifiers -->
   <div class="d-flex justify-content-between small text-muted mb-2">
     <div>Clinical Episode: <strong>#{{ clinical.clinical_id }}</strong></div>
-    <div>MDT ID: <strong>{{ clinical.mdt_id|default:"Pending Approval" }}</strong></div>
+    {% if clinical.mdt_id %}<div>MDT ID: <strong>{{ clinical.mdt_id }}</strong></div>{% endif %}
     <div>Status: <strong>{{ clinical.status }}</strong></div>
     <div>Printed: <strong>{{ print_date|date:"d-M-Y H:i" }}</strong></div>
   </div>
@@ -124,40 +124,47 @@
           <span style="font-size: 11pt; color: #475569;">MR Number:</span> 
           <strong style="font-size: 12.5pt; color: #0d3b66;">{{ patient.mr_no }}</strong>
         </div>
-        <div>Sex: <strong>{{ patient.get_sex_display }}</strong> &bull; DOB: <strong>{{ patient.date_of_birth|date:"d-M-Y" }}</strong></div>
-        <div>Present Age: <strong>{{ patient.format_age }}</strong></div>
+        <div>Sex: <strong>{{ patient.get_sex_display }}</strong>{% if patient.date_of_birth %} &bull; DOB: <strong>{{ patient.date_of_birth|date:"d-M-Y" }}</strong>{% endif %}</div>
+        {% if patient.date_of_birth %}<div>Present Age: <strong>{{ patient.format_age }}</strong></div>{% endif %}
       </div>
       <div class="col-6">
-        <div>Registered Diagnosis: <strong>{{ patient.diagnosis|default:"—" }}</strong></div>
-        <div>Episode Diagnosis: <strong class="text-dark">{{ clinical.diagnosis|default:"—" }}</strong>{% if clinical.diagnosis %} <span class="text-muted small">({{ clinical.diagnosis_certainty|default:"Provisional" }})</span>{% endif %}</div>
+        {% if patient.diagnosis %}<div>Registered Diagnosis: <strong>{{ patient.diagnosis }}</strong></div>{% endif %}
+        {% if clinical.disease_category %}<div>Disease Category: <strong>{{ clinical.disease_category.name }}</strong></div>{% endif %}
+        {% if clinical.diagnosis %}<div>Episode Diagnosis: <strong class="text-dark">{{ clinical.diagnosis }}</strong> <span class="text-muted small">({{ clinical.diagnosis_certainty|default:"Provisional" }})</span></div>{% endif %}
         {% if clinical.secondary_diagnoses %}
         <div>Additional Diagnoses: <strong>{{ clinical.secondary_diagnoses }}</strong></div>
         {% endif %}
-        <div>Stage: <strong>{{ clinical.stage|default:"Not specified" }}</strong></div>
-        <div>Primary Site: <strong>{{ patient.primary_treatment_site|default:"—" }} ({{ patient.laterality|default:"—" }})</strong></div>
+        {% if clinical.stage %}<div>Stage: <strong>{{ clinical.stage }}</strong></div>{% endif %}
+        {% if patient.primary_treatment_site or patient.laterality %}
+        <div>Primary Site: <strong>{{ patient.primary_treatment_site|default:"" }}{% if patient.laterality %}{% if patient.primary_treatment_site %} ({{ patient.laterality }}){% else %}{{ patient.laterality }}{% endif %}{% endif %}</strong></div>
+        {% endif %}
       </div>
     </div>
   </div>
 
   <!-- Anthropometry & BSA -->
+  {% if clinical.height or clinical.weight %}
   <div class="section-title">Height / Weight & Vitals</div>
   <div class="row g-2 mb-2 small">
-    <div class="col-3">Height: <strong>{{ clinical.height|default:"—" }} cm</strong></div>
-    <div class="col-3">Weight: <strong>{{ clinical.weight|default:"—" }} kg</strong></div>
-    <div class="col-3">Mosteller BSA: <strong>{{ clinical.bsa|default:"—" }} m²</strong></div>
-    <div class="col-3">BMI: <strong>{{ clinical.bmi|default:"—" }} kg/m²</strong></div>
+    {% if clinical.height %}<div class="col-3">Height: <strong>{{ clinical.height }} cm</strong></div>{% endif %}
+    {% if clinical.weight %}<div class="col-3">Weight: <strong>{{ clinical.weight }} kg</strong></div>{% endif %}
+    {% if clinical.bsa %}<div class="col-3">Mosteller BSA: <strong>{{ clinical.bsa }} m²</strong></div>{% endif %}
+    {% if clinical.bmi %}<div class="col-3">BMI: <strong>{{ clinical.bmi }} kg/m²</strong></div>{% endif %}
   </div>
+  {% endif %}
 
   <!-- Clinical Presentation & History -->
+  {% if clinical.examination_date or clinical.presenting_complaints or clinical.examination_findings or clinical.prev_tx_history %}
   <div class="section-title">Clinical Presentation & History</div>
   <div class="small mb-2">
     {% if clinical.examination_date %}<div class="mb-1"><strong>Date of Examination:</strong> {{ clinical.examination_date|date:"d-M-Y" }}</div>{% endif %}
-    <div class="mb-1"><strong>Presenting Complaints:</strong> {{ clinical.presenting_complaints|default:"None entered." }}</div>
-    <div class="mb-1"><strong>Physical Findings:</strong> {{ clinical.examination_findings|default:"None entered." }}</div>
+    {% if clinical.presenting_complaints %}<div class="mb-1"><strong>Presenting Complaints:</strong> {{ clinical.presenting_complaints }}</div>{% endif %}
+    {% if clinical.examination_findings %}<div class="mb-1"><strong>Physical Findings:</strong> {{ clinical.examination_findings }}</div>{% endif %}
     {% if clinical.prev_tx_history %}
     <div class="mb-1"><strong>Previous Treatment History:</strong> {{ clinical.prev_tx_history }}</div>
     {% endif %}
   </div>
+  {% endif %}
 
   {% if clinical_photos %}
   <div class="section-title">Clinical Examination Photographs ({{ clinical_photos|length }})</div>
@@ -174,14 +181,15 @@
   {% endif %}
 
   <!-- Investigations -->
+  {% if investigations %}
   <div class="section-title">Diagnostic Investigations Summary</div>
   <div class="small p-2 bg-light rounded border mb-2" style="font-size: 10pt; line-height: 1.5;">
     {% for inv in investigations %}
     <div class="mb-2 {% if not forloop.last %}pb-2 border-bottom border-secondary-subtle{% endif %}">
       <div>
         <strong>{{ inv.category }} &bull; {{ inv.type }}</strong>
-        {% if inv.date %}<span class="text-muted">({{ inv.date|date:"d-M-Y" }})</span>{% endif %}:
-        <span>{{ inv.details|default:"No details recorded." }}</span>
+        {% if inv.date %}<span class="text-muted">({{ inv.date|date:"d-M-Y" }})</span>{% endif %}{% if inv.details %}:
+        <span>{{ inv.details }}</span>{% endif %}
       </div>
       {% if inv.impression %}
       <div class="mt-1 ps-2 border-start border-2 border-dark">
@@ -189,38 +197,43 @@
       </div>
       {% endif %}
     </div>
-    {% empty %}
-    <div class="text-muted fst-italic py-1">No diagnostic investigations recorded for this case.</div>
     {% endfor %}
   </div>
+  {% endif %}
 
   <!-- MDT Purpose & Clinical Questions (At the End) -->
+  {% with selected_purposes=clinical.get_selected_purposes %}
+  {% if selected_purposes or clinical.discussion_purpose_display or clinical.mdt_discussion_for %}
   <div class="section-title">MDT Purpose</div>
   <div class="small mb-2">
+    {% if selected_purposes or clinical.discussion_purpose_display %}
     <div class="mb-1">
       <strong>MDT Discussion Purpose:</strong>
-      {% with selected_purposes=clinical.get_selected_purposes %}
-        {% if selected_purposes %}
-          {% for dp in selected_purposes %}
-            <div class="ps-3">{{ dp.name }}</div>
-          {% endfor %}
-        {% else %}
-          <div class="ps-3">{{ clinical.discussion_purpose_display }}</div>
-        {% endif %}
-      {% endwith %}
+      {% if selected_purposes %}
+        {% for dp in selected_purposes %}
+          <div class="ps-3">{{ dp.name }}</div>
+        {% endfor %}
+      {% else %}
+        <div class="ps-3">{{ clinical.discussion_purpose_display }}</div>
+      {% endif %}
     </div>
-    <div class="mb-1"><strong>Specific Clinical Questions for MDT Panel:</strong> {{ clinical.mdt_discussion_for|default:"General consensus and treatment sequencing." }}</div>
+    {% endif %}
+    {% if clinical.mdt_discussion_for %}
+    <div class="mb-1"><strong>Specific Clinical Questions for MDT Panel:</strong> {{ clinical.mdt_discussion_for }}</div>
+    {% endif %}
   </div>
+  {% endif %}
+  {% endwith %}
 
   <!-- Signature Section -->
   <div class="row mt-4 pt-4 small">
     <div class="col-6">
-      <div>Prepared by: <strong>{{ clinical.entered_by|default:"Medical Officer" }}</strong></div>
-      <div>Date: {{ clinical.entered_on|date:"d-M-Y" }}</div>
+      {% if clinical.entered_by %}<div>Prepared by: <strong>{{ clinical.entered_by }}</strong></div>{% endif %}
+      {% if clinical.entered_on %}<div>Date: {{ clinical.entered_on|date:"d-M-Y" }}</div>{% endif %}
     </div>
     <div class="col-6 text-end">
       <div>Consultant In-Charge Signature: ______________________</div>
-      <div>{% if clinical.approved_by %}Approved by: <strong>{{ clinical.approved_by }}</strong> ({{ clinical.approved_on|date:"d-M-Y" }}){% endif %}</div>
+      <div>{% if clinical.approved_by %}Approved by: <strong>{{ clinical.approved_by }}</strong>{% if clinical.approved_on %} ({{ clinical.approved_on|date:"d-M-Y" }}){% endif %}{% endif %}</div>
     </div>
   </div>
 </div>

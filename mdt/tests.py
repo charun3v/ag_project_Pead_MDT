@@ -2335,6 +2335,13 @@ class DashboardAndStartMDTTests(TestCase):
         self.assertEqual(resp_ajax.status_code, 200)
         self.assertTrue(resp_ajax.json().get('ok'))
 
+        BloodInvestigation.objects.create(
+            clinical_details=clin,
+            test_date=date.today(),
+            specimen_type=BloodSpecimenType.objects.get_or_create(name='CBC Test')[0],
+            details='Hb 11.4 g/dL, WBC 6200',
+        )
+
         resp_pdf = self.client.get(reverse('report_clinical_summary', args=[clin.clinical_id]))
         self.assertEqual(resp_pdf.status_code, 200)
         self.assertContains(resp_pdf, 'Calibri')
@@ -2405,5 +2412,78 @@ class DashboardAndStartMDTTests(TestCase):
         self.assertEqual(resp_live.status_code, 200)
         self.assertContains(resp_live, '<span class="badge bg-primary">Surgical Planning</span>')
         self.assertContains(resp_live, '<span class="badge bg-primary">Radiotherapy Planning</span>')
+
+    def test_pdf_reports_only_populate_entered_data(self):
+        minimal_patient = Patient.objects.create(
+            mr_no='MR_PDF_MIN',
+            name='Minimal PDF Patient',
+            sex='F',
+            date_of_birth=date.today() - timedelta(days=900),
+        )
+        minimal_clin = ClinicalDetails.objects.create(
+            patient=minimal_patient,
+            diagnosis='Hepatoblastoma',
+            status='Draft',
+        )
+        resp_summary = self.client.get(reverse('report_clinical_summary', args=[minimal_clin.clinical_id]))
+        self.assertEqual(resp_summary.status_code, 200)
+        self.assertContains(resp_summary, 'Minimal PDF Patient')
+        self.assertContains(resp_summary, 'Hepatoblastoma')
+        for forbidden in [
+            'Pending Approval',
+            'Not specified',
+            'Height / Weight &amp; Vitals',
+            'Clinical Presentation &amp; History',
+            'None entered.',
+            'Diagnostic Investigations Summary',
+            'No diagnostic investigations',
+            'No details recorded.',
+            'Initial Staging',
+            'General consensus and treatment sequencing.',
+            'Medical Officer',
+            'Primary Site:',
+        ]:
+            self.assertNotContains(resp_summary, forbidden)
+
+        minimal_cons = MDTConsensus.objects.create(
+            clinical_details=minimal_clin,
+            status='Draft',
+        )
+        resp_full = self.client.get(reverse('report_mdt_full', args=[minimal_cons.consensus_id]))
+        self.assertEqual(resp_full.status_code, 200)
+        self.assertContains(resp_full, 'Minimal PDF Patient')
+        self.assertContains(resp_full, 'Hepatoblastoma')
+        for forbidden in [
+            'Not specified',
+            'None entered.',
+            'No diagnostic investigations',
+            'No detailed notes.',
+            'Initial Staging',
+            'General staging and management.',
+            'Dr. Paediatric Oncologist',
+            'Multidisciplinary Deliberations',
+            'Formal Multidisciplinary Consensus Decision',
+            'Clinical Fellow',
+            'Approved &amp; Signed by:',
+            'Primary Site:',
+        ]:
+            self.assertNotContains(resp_full, forbidden)
+
+        # Populating real attendees & discussion renders them cleanly without fabrications
+        minimal_clin.height = 100.0
+        minimal_clin.weight = 16.0
+        minimal_clin.presenting_complaints = 'Abdominal distension for 3 weeks'
+        minimal_clin.save()
+        minimal_cons.attendees = 'Dr. Test Med Onc, Dr. Test Surg Onc'
+        minimal_cons.mdt_discussion = 'Review resectability after 2 cycles.'
+        minimal_cons.consensus = 'Start PLADO chemotherapy.'
+        minimal_cons.save()
+        resp_full_pop = self.client.get(reverse('report_mdt_full', args=[minimal_cons.consensus_id]))
+        self.assertEqual(resp_full_pop.status_code, 200)
+        self.assertContains(resp_full_pop, 'Dr. Test Med Onc, Dr. Test Surg Onc')
+        self.assertContains(resp_full_pop, 'Abdominal distension for 3 weeks')
+        self.assertContains(resp_full_pop, 'Start PLADO chemotherapy.')
+        self.assertNotContains(resp_full_pop, 'Dr. Paediatric Surgical Oncologist, Dr. Radiation Oncologist')
+
 
 

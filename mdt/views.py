@@ -1594,7 +1594,8 @@ def clinical_edit(request, clinical_id):
             )
             if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
                 return JsonResponse({'ok': True, 'purpose_display': clinical.discussion_purpose_display})
-            messages.success(request, f"MDT Purpose '{clinical.discussion_purpose_display}' saved. Clinical Summary PDF is updated.")
+            msg_label = f"MDT Purpose '{clinical.discussion_purpose_display}'" if clinical.discussion_purpose_display else "MDT Purpose & Clinical Questions"
+            messages.success(request, f"{msg_label} saved. Clinical Summary PDF is updated.")
             return redirect('clinical_edit', clinical_id=clinical.clinical_id)
 
         # 4. Save Draft
@@ -1894,7 +1895,7 @@ def investigation_edit(request, inv_type, inv_id):
     if not spec:
         return redirect('dashboard')
     model_cls, form_cls = spec
-    item = get_object_or_404(model_cls, id=inv_id)
+    item = get_object_or_404(model_cls, id=inv_id, clinical_details__soft_deleted=False)
     clinical = item.clinical_details
     clinical_id = clinical.clinical_id
 
@@ -1940,7 +1941,7 @@ def investigation_delete(request, inv_type, inv_id):
     model_cls = model_map.get(inv_type)
     if not model_cls:
         return redirect('dashboard')
-    item = get_object_or_404(model_cls, id=inv_id)
+    item = get_object_or_404(model_cls, id=inv_id, clinical_details__soft_deleted=False)
 
     clinical = item.clinical_details
     clinical_id = clinical.clinical_id
@@ -2281,12 +2282,19 @@ def report_mdt_full(request, consensus_id):
     if not can_view_clinical(request.user):
         return HttpResponseForbidden("Access Denied: Clinical staff authorization required.")
     consensus = get_object_or_404(
-        MDTConsensus.objects.select_related('clinical_details', 'clinical_details__patient', 'clinical_details__discussion_purpose').prefetch_related('clinical_details__discussion_purposes'),
+        MDTConsensus.objects.select_related('clinical_details', 'clinical_details__patient', 'clinical_details__discussion_purpose').prefetch_related('clinical_details__discussion_purposes', 'attendee_users__profile'),
         consensus_id=consensus_id, clinical_details__soft_deleted=False
     )
     clinical = consensus.clinical_details
     patient = clinical.patient
     investigations = get_consolidated_investigations(clinical)
+    attendees_display = (consensus.attendees or '').strip()
+    if not attendees_display:
+        user_names = []
+        for u in consensus.attendee_users.all():
+            prof = getattr(u, 'profile', None)
+            user_names.append(prof.get_display_name() if prof else (u.get_full_name() or u.username))
+        attendees_display = ", ".join(n for n in user_names if n)
     write_audit_log(request.user, "PRINT", "tblMDTConsensus", consensus.mdt_id or str(consensus.consensus_id), f"Full MDT Report printed")
 
     context = {
@@ -2294,6 +2302,8 @@ def report_mdt_full(request, consensus_id):
         'clinical': clinical,
         'patient': patient,
         'investigations': investigations,
+        'clinical_photos': clinical.clinical_photos.filter(soft_deleted=False),
+        'attendees_display': attendees_display,
         'quorum_analysis': consensus.get_quorum_analysis(),
         'print_date': timezone.now(),
     }

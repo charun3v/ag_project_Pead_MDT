@@ -214,7 +214,7 @@
                   {% for dp in ep_purposes %}
                     <div class="fw-semibold text-primary{% if forloop.last %} mb-1{% endif %}">{{ dp.name }}</div>
                   {% endfor %}
-                {% else %}
+                {% elif ep.discussion_purpose_display %}
                   <div class="fw-semibold text-primary mb-1">{{ ep.discussion_purpose_display }}</div>
                 {% endif %}
               {% endwith %}
