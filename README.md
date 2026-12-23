@@ -11,9 +11,9 @@ Built specifically for Paediatric Oncology MDT case discussions, clinical stagin
 ### Development Server (Single Workstation)
 Double-click `run_server.bat` or run in terminal:
 ```bash
-python manage.py runserver 127.0.0.1:8000
+python manage.py runserver 127.0.0.1:8002
 ```
-Open **[http://127.0.0.1:8000/](http://127.0.0.1:8000/)** in any browser.
+Open **[http://127.0.0.1:8002/](http://127.0.0.1:8002/)** in any browser.
 Note: For local development (`runserver`), set `DJANGO_DEBUG=True` in `.env` or leave Waitress (`run_production.bat`) to serve static assets cleanly.
 
 ### Hospital Multi-User Production Setup

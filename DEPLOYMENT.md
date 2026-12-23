@@ -11,7 +11,7 @@ This guide covers deploying Pead MDT on an on-premise Windows or Linux hospital 
         │
         ▼ (TLS 1.2/1.3)
 [Reverse Proxy: Caddy / IIS ARR / Nginx]
-        │  (HTTP on 127.0.0.1:8000, X-Forwarded-Proto: https)
+        │  (HTTP on 127.0.0.1:8002, X-Forwarded-Proto: https)
         ▼
 [Waitress WSGI Server (config.wsgi:application)]  ──▶ Static assets (WhiteNoise)
         │  (CONN_MAX_AGE=60, threads=16..32 or multi-worker behind proxy)
@@ -68,7 +68,7 @@ This guide covers deploying Pead MDT on an on-premise Windows or Linux hospital 
    ```
 2. Start the WSGI server bound to loopback (recommended when terminated by a local TLS proxy) or internal interface:
    ```powershell
-   waitress-serve --host=127.0.0.1 --port=8000 --threads=16 --connection-limit=1000 config.wsgi:application
+   waitress-serve --host=127.0.0.1 --port=8002 --threads=16 --connection-limit=1000 config.wsgi:application
    ```
    Or run `run_production.bat` via Windows Task Scheduler / NSSM Windows Service.
 3. For heavier peaks (500–1,000 active sessions), run 2–4 Waitress processes on sequential ports (`8001–8004`) behind Nginx/IIS/Caddy upstream load balancing, optionally fronted by **PgBouncer** (`pool_mode = transaction`) in front of PostgreSQL.
@@ -80,7 +80,7 @@ This guide covers deploying Pead MDT on an on-premise Windows or Linux hospital 
 ```caddyfile
 mdt.hospital.local {
     tls internal
-    reverse_proxy 127.0.0.1:8000 {
+    reverse_proxy 127.0.0.1:8002 {
         header_up X-Forwarded-Proto https
     }
 }
