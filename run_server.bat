@@ -18,6 +18,7 @@ if exist "%~dp0.venv\Scripts\python.exe" (
     set "PY_EXE=%LOCALAPPDATA%\Python\bin\python.exe"
 )
 set DJANGO_DEBUG=True
+"%PY_EXE%" manage.py migrate --noinput
 "%PY_EXE%" manage.py runserver 127.0.0.1:8002
 popd
 pause

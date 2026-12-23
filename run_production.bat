@@ -16,6 +16,7 @@ if exist "%~dp0.venv\Scripts\python.exe" (
 ) else if exist "%LOCALAPPDATA%\Python\bin\python.exe" (
     set "PY_EXE=%LOCALAPPDATA%\Python\bin\python.exe"
 )
+"%PY_EXE%" manage.py migrate --noinput
 "%PY_EXE%" manage.py collectstatic --noinput
 "%PY_EXE%" manage.py check --deploy --fail-level ERROR
 if "%WAITRESS_HOST%"=="" set WAITRESS_HOST=127.0.0.1
