@@ -7,10 +7,10 @@ set SERVER_IP=192.168.5.99
 set DJANGO_URL_PREFIX=/pead_db
 set DJANGO_HTTPS=True
 
-title Pead MDT HTTPS Backend (Waitress - 127.0.0.1:%PORT% -> https://%SERVER_IP%%DJANGO_URL_PREFIX%/)
+title Pead MDT HTTPS Backend (Waitress 127.0.0.1:%PORT% for https://%SERVER_IP%%DJANGO_URL_PREFIX%/)
 
 echo ==================================================================
-echo   Paediatric Oncology MDT — Waitress HTTPS Backend (/pead_db)
+echo   Paediatric Oncology MDT - Waitress HTTPS Backend (/pead_db)
 echo ==================================================================
 
 if not exist ".venv\Scripts\python.exe" (
