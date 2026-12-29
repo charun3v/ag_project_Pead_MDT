@@ -1,0 +1,39 @@
+{
+    auto_https disable_redirects
+}
+
+# Paediatric Oncology MDT — Standalone Caddy TLS Reverse Proxy
+# Note: On 192.168.5.99, if Pt Scheduler already binds port 443, add this
+# `/pead_db` block to that shared :443 Caddyfile and run `start_lan_https_backend.bat`:
+#
+#     @pead_noslash path /pead_db
+#     redir @pead_noslash /pead_db/ permanent
+#     handle_path /pead_db/* {
+#         reverse_proxy 127.0.0.1:18001 {
+#             header_up X-Forwarded-Proto https
+#             header_up X-Forwarded-Host {host}
+#         }
+#     }
+#
+https://{$SERVER_IP:192.168.5.99}:{$HTTPS_PORT:8443}, https://localhost:{$HTTPS_PORT:8443}, https://127.0.0.1:{$HTTPS_PORT:8443} {
+    tls internal
+
+    @pead_noslash path /pead_db
+    redir @pead_noslash /pead_db/ permanent
+
+    handle_path /pead_db/static/* {
+        root * ./staticfiles
+        file_server
+    }
+
+    handle_path /pead_db/* {
+        reverse_proxy 127.0.0.1:{$WAITRESS_PORT:18001} {
+            header_up X-Forwarded-Proto https
+            header_up X-Forwarded-Host {host}
+        }
+    }
+
+    handle / {
+        redir /pead_db/ temporary
+    }
+}

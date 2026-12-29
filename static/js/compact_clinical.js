@@ -102,7 +102,8 @@ document.addEventListener('DOMContentLoaded', function () {
         return;
       }
 
-      fetch(`/api/districts/?state_id=${stateId}`)
+      const appBase = (window.APP_BASE_URL || '').replace(/\/+$/, '');
+      fetch(`${appBase}/api/districts/?state_id=${stateId}`)
         .then(response => response.json())
         .then(data => {
           let opts = '<option value="">---------</option>';

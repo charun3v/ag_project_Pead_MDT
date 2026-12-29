@@ -19,7 +19,10 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.db import transaction
 from django.db.models import Q
+from django.views.decorators.cache import never_cache
 from django.views.decorators.clickjacking import xframe_options_sameorigin
+from django.views.decorators.csrf import ensure_csrf_cookie
+from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_POST
 
 from .models import (
@@ -197,6 +200,9 @@ def _save_clinical_photos(request, clinical):
 # Authentication & Dashboard
 # ==========================================
 
+@sensitive_post_parameters('password')
+@never_cache
+@ensure_csrf_cookie
 def login_view(request):
     if request.user.is_authenticated:
         return redirect('dashboard')
@@ -247,6 +253,27 @@ def login_view(request):
     return render(request, 'registration/login.html')
 
 
+def csrf_failure_view(request, reason=""):
+    """
+    Friendly HTTP 403 CSRF error page (instead of Django's raw technical page)
+    with a 1-click reload button for stale/restored tabs or blocked cookies.
+    """
+    login_url = reverse('login')
+    retry_url = login_url if request.path == login_url else (request.get_full_path() or reverse('dashboard'))
+    return render(
+        request,
+        'mdt/csrf_failure.html',
+        {
+            'retry_url': retry_url,
+            'is_login_page': request.path == login_url,
+        },
+        status=403,
+    )
+
+
+@sensitive_post_parameters('password', 'confirm_password')
+@never_cache
+@ensure_csrf_cookie
 def register_account_view(request):
     """
     Public self-registration page accessible from Login screen (similar to Scheduler app).

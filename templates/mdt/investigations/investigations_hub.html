@@ -668,7 +668,7 @@
       function openHubEditReportModal(reportId, title, typeId, notes) {
         const form = document.getElementById('formEditReportHub');
         if (!form) return;
-        form.action = `/reports/uploaded/${reportId}/edit/`;
+        form.action = `${(window.APP_BASE_URL || '').replace(/\/+$/, '')}/reports/uploaded/${reportId}/edit/`;
         document.getElementById('hub_edit_rep_title').value = title || '';
         if (typeId) document.getElementById('hub_edit_rep_type').value = String(typeId);
         document.getElementById('hub_edit_rep_notes').value = notes || '';

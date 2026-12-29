@@ -126,12 +126,24 @@ TIME_ZONE = 'Asia/Kolkata'
 USE_I18N = True
 USE_TZ = True
 
-STATIC_URL = '/static/'
+URL_PREFIX = os.environ.get('DJANGO_URL_PREFIX', os.environ.get('URL_PREFIX', '')).strip().rstrip('/')
+if URL_PREFIX and not URL_PREFIX.startswith('/'):
+    URL_PREFIX = '/' + URL_PREFIX
+
+if URL_PREFIX:
+    FORCE_SCRIPT_NAME = URL_PREFIX
+    STATIC_URL = f'{URL_PREFIX}/static/'
+    MEDIA_URL = f'{URL_PREFIX}/media/'
+    SESSION_COOKIE_PATH = f'{URL_PREFIX}/'
+    CSRF_COOKIE_PATH = f'{URL_PREFIX}/'
+else:
+    STATIC_URL = '/static/'
+    MEDIA_URL = '/media/'
+
 STATICFILES_DIRS = [BASE_DIR / 'static']
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 WHITENOISE_USE_FINDERS = True
 
-MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
@@ -139,6 +151,7 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'dashboard'
 LOGOUT_REDIRECT_URL = 'login'
+CSRF_FAILURE_VIEW = 'mdt.views.csrf_failure_view'
 
 # Session & Cookie Hardening (shared clinical workstations; unique names avoid cross-port localhost collisions)
 SESSION_COOKIE_NAME = os.environ.get('DJANGO_SESSION_COOKIE_NAME', 'pead_mdt_sessionid')
@@ -155,8 +168,15 @@ if os.environ.get('DJANGO_HTTPS', 'False').lower() in ('1', 'true', 'yes'):
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
-    SECURE_HSTS_SECONDS = 31536000
-    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_HSTS_SECONDS = int(os.environ.get('DJANGO_HSTS_SECONDS', '0'))
+    if SECURE_HSTS_SECONDS:
+        SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    _auto_https_origins = [
+        f'https://{h}' for h in ALLOWED_HOSTS if h and h != '*'
+    ]
+    CSRF_TRUSTED_ORIGINS = list(dict.fromkeys(
+        (globals().get('CSRF_TRUSTED_ORIGINS') or []) + _auto_https_origins
+    ))
 
 # Optional AI Clinical Document Intelligence Service (AI-CDIS) integration.
 # When AI_CDIS_ENABLED=False (or unreachable), Pead MDT operates 100% standalone.

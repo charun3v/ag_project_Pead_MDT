@@ -2485,5 +2485,72 @@ class DashboardAndStartMDTTests(TestCase):
         self.assertContains(resp_full_pop, 'Start PLADO chemotherapy.')
         self.assertNotContains(resp_full_pop, 'Dr. Paediatric Surgical Oncologist, Dr. Radiation Oncologist')
 
+    def test_login_no_cache_and_friendly_csrf_failure_page(self):
+        """
+        GET /login/ sets no-store/no-cache headers + csrftoken cookie to prevent stale bfcache tabs,
+        and CSRF failures render a friendly 403 recovery card instead of Django's DEBUG=True wall.
+        """
+        from django.conf import settings
+        from django.test import Client
+        csrf_client = Client(enforce_csrf_checks=True)
+        resp_get = csrf_client.get(reverse('login'))
+        self.assertEqual(resp_get.status_code, 200)
+        cache_header = resp_get.headers.get('Cache-Control', '')
+        self.assertIn('no-store', cache_header)
+        self.assertIn('no-cache', cache_header)
+        self.assertIn(settings.CSRF_COOKIE_NAME, resp_get.cookies)
+
+        # POST without CSRF cookie/token triggers friendly 403 recovery page
+        bad_client = Client(enforce_csrf_checks=True)
+        resp_403 = bad_client.post(reverse('login'), {'username': 'u', 'password': 'p'})
+        self.assertEqual(resp_403.status_code, 403)
+        self.assertContains(resp_403, 'Reload Login Page', status_code=403)
+        self.assertNotContains(resp_403, 'DEBUG=True', status_code=403)
+
+    def test_subpath_prefix_pead_db_urls_and_static(self):
+        """
+        With FORCE_SCRIPT_NAME='/pead_db' and STATIC_URL='/pead_db/static/',
+        navigation links, Django Admin links, static assets, and JS APP_BASE_URL
+        all resolve cleanly under the /pead_db subpath.
+        """
+        from django.contrib.auth.models import User
+        from django.test import Client, override_settings
+        from django.urls import set_script_prefix, clear_script_prefix
+
+        admin_user = User.objects.create_superuser('subpath_admin', 'admin@example.com', 'Pass12345!')
+        admin_client = Client()
+        admin_client.force_login(admin_user)
+
+        set_script_prefix('/pead_db')
+        try:
+            with override_settings(
+                FORCE_SCRIPT_NAME='/pead_db',
+                STATIC_URL='/pead_db/static/',
+                MEDIA_URL='/pead_db/media/',
+            ):
+                self.assertEqual(reverse('login'), '/pead_db/login/')
+                self.assertEqual(reverse('admin:index'), '/pead_db/admin/')
+                self.assertEqual(
+                    reverse('admin:mdt_discussionpurpose_changelist'),
+                    '/pead_db/admin/mdt/discussionpurpose/',
+                )
+
+                resp_dash = admin_client.get('/')
+                self.assertEqual(resp_dash.status_code, 200)
+                self.assertContains(resp_dash, '/pead_db/static/css/compact_clinical.css')
+                self.assertContains(resp_dash, '/pead_db/static/js/compact_clinical.js')
+                self.assertContains(resp_dash, 'href="/pead_db/admin/"')
+                self.assertContains(resp_dash, 'window.APP_BASE_URL = "/pead_db/".replace')
+
+                resp_lookup = admin_client.get('/lookups/purposes/')
+                self.assertEqual(resp_lookup.status_code, 200)
+                self.assertContains(resp_lookup, "fetch('/pead_db/lookups/purpose/reorder/'")
+
+                resp_purp = admin_client.get('/lookups/discussion-purposes/')
+                self.assertEqual(resp_purp.status_code, 200)
+                self.assertContains(resp_purp, 'href="/pead_db/admin/mdt/discussionpurpose/"')
+        finally:
+            clear_script_prefix()
+
 
 

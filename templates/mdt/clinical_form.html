@@ -2116,7 +2116,7 @@ function openUploadedReportEditModal(reportId, title, typeId, notes) {
   }
   const form = document.getElementById('formEditUploadedReport');
   if (!form) return;
-  form.action = `/reports/uploaded/${reportId}/edit/`;
+  form.action = `${(window.APP_BASE_URL || '').replace(/\/+$/, '')}/reports/uploaded/${reportId}/edit/`;
   const tEl = document.getElementById('edit_rep_title');
   const sEl = document.getElementById('edit_rep_type');
   const nEl = document.getElementById('edit_rep_notes');
@@ -2143,7 +2143,7 @@ function quickChangeReportTag(reportId, newTypeId) {
   const form = document.getElementById('quickChangeReportTagForm');
   const rtInput = document.getElementById('quick_tag_rt_id');
   if (!form || !rtInput || !newTypeId) return;
-  form.action = `/reports/uploaded/${reportId}/edit/`;
+  form.action = `${(window.APP_BASE_URL || '').replace(/\/+$/, '')}/reports/uploaded/${reportId}/edit/`;
   rtInput.value = newTypeId;
   form.submit();
 }
@@ -2235,7 +2235,7 @@ function openEditInvestigationModal(rowEl) {
   if (!modalEl || !formEl) return;
 
   formEl.reset();
-  formEl.action = `/investigation/edit/${invType}/${invId}/`;
+  formEl.action = `${(window.APP_BASE_URL || '').replace(/\/+$/, '')}/investigation/edit/${invType}/${invId}/`;
   const titleEl = document.getElementById(cfg.titleId);
   if (titleEl) titleEl.innerHTML = cfg.editTitle;
   const btnEl = document.getElementById(cfg.btnId);

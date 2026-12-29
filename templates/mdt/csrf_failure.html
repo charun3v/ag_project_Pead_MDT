@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+
+{% block title %}Security Verification Required — Pead MDT System{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center align-items-center" style="min-height: 70vh;">
+  <div class="col-11 col-sm-9 col-md-6 col-lg-5">
+    <div class="card card-clinical shadow-sm border-0">
+      <div class="card-header bg-warning text-dark py-3">
+        <h5 class="mb-0 fw-bold">
+          <i class="bi bi-shield-exclamation me-2"></i>Session / Security Token Expired (403)
+        </h5>
+      </div>
+      <div class="card-body p-4">
+        <p class="mb-2 fw-semibold text-dark">
+          Your form submission could not be verified because the page's security cookie or token was missing or expired.
+        </p>
+        <p class="small text-muted mb-3">
+          This commonly happens when:
+        </p>
+        <ul class="small text-muted mb-4">
+          <li>A browser tab was left open or restored from an earlier session (please reload the page fresh instead of resubmitting).</li>
+          <li>You signed in or signed out in another tab.</li>
+          <li>Your browser or Brave Shields blocked cookies for this local LAN address.</li>
+        </ul>
+        <div class="d-flex flex-wrap gap-2">
+          <a href="{{ retry_url }}" class="btn btn-primary btn-sm px-3 fw-semibold">
+            <i class="bi bi-arrow-clockwise me-1"></i>
+            {% if is_login_page %}Reload Login Page{% else %}Reload Page &amp; Try Again{% endif %}
+          </a>
+          <a href="{% url 'login' %}" class="btn btn-outline-secondary btn-sm px-3">
+            <i class="bi bi-box-arrow-in-right me-1"></i> Go to Login
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

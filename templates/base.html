@@ -1,3 +1,4 @@
+{% load static %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -11,7 +12,7 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   
   <!-- Custom Compact Clinical & Access Workstation Theme CSS -->
-  <link rel="stylesheet" href="/static/css/compact_clinical.css?v=2.5.5">
+  <link rel="stylesheet" href="{% static 'css/compact_clinical.css' %}?v=2.5.5">
   {% block extra_head %}{% endblock %}
   {% block extra_css %}{% endblock %}
 </head>
@@ -85,7 +86,7 @@
     <a href="{% url 'backup_manager' %}" class="action-ribbon-btn {% if 'backup' in request.resolver_match.url_name %}btn-highlight{% endif %}" title="One-Click Automated Database Backup & Restore">
       <i class="bi bi-database-fill-gear"></i> Backup & Restore
     </a>
-    <a href="/admin/" target="_blank" class="action-ribbon-btn">
+    <a href="{% url 'admin:index' %}" target="_blank" class="action-ribbon-btn">
       <i class="bi bi-gear-fill"></i> Django Admin ↗
     </a>
     {% endif %}
@@ -126,10 +127,14 @@
 
   <!-- Bootstrap JS -->
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  {% url 'dashboard' as app_root_url %}
+  <script>
+    window.APP_BASE_URL = "{{ app_root_url|escapejs }}".replace(/\/+$/, '');
+  </script>
   <!-- Sortable JS for Drag-and-Drop Reordering -->
-  <script src="/static/js/sortable.min.js"></script>
+  <script src="{% static 'js/sortable.min.js' %}"></script>
   <!-- Custom Compact Clinical JS -->
-  <script src="/static/js/compact_clinical.js?v=2.4.0"></script>
+  <script src="{% static 'js/compact_clinical.js' %}?v=2.4.0"></script>
   <script>
     document.addEventListener('DOMContentLoaded', function () {
       if (window.bootstrap && bootstrap.Tooltip) {
