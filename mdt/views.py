@@ -43,8 +43,10 @@ from .services import (
 from .permissions import (
     is_admin as perm_is_admin, can_register_patient, can_view_clinical,
     can_edit_clinical, can_reschedule_mdt, can_edit_investigations,
-    can_edit_uploaded_reports, can_edit_consensus, can_approve_consensus
+    can_edit_uploaded_reports, can_edit_consensus, can_approve_consensus,
+    can_manage_validation_rules,
 )
+from .validators import get_or_create_field_config
 from .media_utils import (
     validate_and_process_report_upload, validate_and_compress_clinical_photo,
     group_patient_reports_by_type,
@@ -540,7 +542,7 @@ def patient_create(request):
             if uploaded_count:
                 msg += f" {uploaded_count} prior report(s) uploaded and compressed."
             messages.success(request, msg)
-            return redirect(f"/patients/search/?mr={patient.mr_no}")
+            return redirect(reverse('patient_search') + f"?mr={patient.mr_no}")
     else:
         form = PatientForm(initial={'country': 'India'})
 
@@ -563,7 +565,7 @@ def patient_edit(request, mr_no):
 
     if patient.is_locked and not is_admin:
         messages.error(request, "This patient record is locked. Only an Administrator can unlock and edit demographics.")
-        return redirect(f"/patients/search/?mr={patient.mr_no}")
+        return redirect(reverse('patient_search') + f"?mr={patient.mr_no}")
 
     report_types = _get_active_report_types()
     existing_reports = patient.uploaded_reports.filter(soft_deleted=False).select_related('report_type')
@@ -584,7 +586,7 @@ def patient_edit(request, mr_no):
             if uploaded_count:
                 msg += f" {uploaded_count} report(s) added."
             messages.success(request, msg)
-            return redirect(f"/patients/search/?mr={p.mr_no}")
+            return redirect(reverse('patient_search') + f"?mr={p.mr_no}")
     else:
         form = PatientForm(instance=patient)
 
@@ -4267,5 +4269,87 @@ def protected_media_view(request, file_path):
     response['Content-Disposition'] = f'inline; filename="{target.name}"'
     response['X-Content-Type-Options'] = 'nosniff'
     return response
+
+
+def _parse_optional_pos_int(raw_val):
+    s = (raw_val or '').strip()
+    if s.isdigit() and int(s) > 0:
+        return int(s)
+    return None
+
+
+def _update_field_validation_from_post(cfg, prefix, post_data):
+    """Parses validation form inputs for a single field prefix and persists changes."""
+    mode = post_data.get(f'{prefix}_validation_mode', 'range')
+    if mode not in ('exact', 'range', 'any'):
+        mode = 'range'
+    cfg.validation_mode = mode
+
+    exact_raw = post_data.get(f'{prefix}_exact_length')
+    min_raw = post_data.get(f'{prefix}_min_length')
+    max_raw = post_data.get(f'{prefix}_max_length')
+
+    if exact_raw is not None:
+        parsed = _parse_optional_pos_int(exact_raw)
+        if parsed is not None or mode == 'exact' or not exact_raw.strip():
+            cfg.exact_length = parsed
+
+    if min_raw is not None:
+        parsed = _parse_optional_pos_int(min_raw)
+        if parsed is not None or mode == 'range' or not min_raw.strip():
+            cfg.min_length = parsed
+
+    if max_raw is not None:
+        parsed = _parse_optional_pos_int(max_raw)
+        if parsed is not None or mode == 'range' or not max_raw.strip():
+            cfg.max_length = parsed
+
+    if cfg.min_length and cfg.max_length and cfg.min_length > cfg.max_length:
+        cfg.min_length, cfg.max_length = cfg.max_length, cfg.min_length
+
+    cfg.numeric_only = post_data.get(f'{prefix}_numeric_only') == '1'
+    cfg.allow_blank = post_data.get(f'{prefix}_allow_blank') == '1'
+    cfg.is_active = post_data.get(f'{prefix}_is_active', '1') == '1'
+    cfg.custom_regex = (post_data.get(f'{prefix}_custom_regex') or '').strip() or None
+    cfg.custom_error_message = (post_data.get(f'{prefix}_custom_error_message') or '').strip() or None
+    cfg.save()
+
+
+@login_required
+def validation_config_view(request):
+    """
+    Administrator-only Field Validation Configuration Page for MR Number & Phone Number.
+    Matches the Pt Scheduler validation_config workflow.
+    """
+    if not can_manage_validation_rules(request.user):
+        messages.error(request, "Access denied. Only Administrators can configure field validations (SubAdmin restricted).")
+        return redirect('dashboard')
+
+    mr_config = get_or_create_field_config('mr_no')
+    phone_config = get_or_create_field_config('phone_no')
+
+    if request.method == 'POST':
+        _update_field_validation_from_post(mr_config, 'mr', request.POST)
+        _update_field_validation_from_post(phone_config, 'ph', request.POST)
+
+        write_audit_log(
+            request.user,
+            "VALIDATION_CONFIG_UPDATE",
+            "mdt_fieldvalidationconfig",
+            "mr_no,phone_no",
+            (
+                f"MR({mr_config.validation_mode}, exact={mr_config.exact_length}, "
+                f"range={mr_config.min_length}-{mr_config.max_length}, num={mr_config.numeric_only}, blank={mr_config.allow_blank}); "
+                f"Phone({phone_config.validation_mode}, exact={phone_config.exact_length}, "
+                f"range={phone_config.min_length}-{phone_config.max_length}, num={phone_config.numeric_only}, blank={phone_config.allow_blank})"
+            ),
+        )
+        messages.success(request, "Field validation rules for MR Number and Phone Number saved successfully.")
+        return redirect('validation_config')
+
+    return render(request, 'mdt/validation_config.html', {
+        'mr_config': mr_config,
+        'phone_config': phone_config,
+    })
 
 

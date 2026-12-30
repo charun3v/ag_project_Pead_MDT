@@ -66,6 +66,7 @@ urlpatterns = [
 
     # Reference Lookups Management (Scheduler Database Design)
     path('lookups/', views.lookup_manager_view, name='lookup_manager'),
+    path('validations/', views.validation_config_view, name='validation_config'),
     path('lookups/discussion-purposes/', views.manage_purposes_view, name='manage_purposes'),
     path('lookups/<str:category>/', views.lookup_manager_view, name='lookup_manager_category'),
     path('lookups/<str:category>/add/', views.lookup_add_view, name='lookup_add'),

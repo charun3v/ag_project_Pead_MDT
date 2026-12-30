@@ -71,6 +71,11 @@ def can_approve_consensus(user):
     return get_user_role(user) in CONSENSUS_APPROVE_ROLES
 
 
+def can_manage_validation_rules(user):
+    """Strictly Administrators may configure patient field validation rules."""
+    return is_admin(user)
+
+
 def get_role_permissions(user):
     role = get_user_role(user)
     admin_flag = (role == 'Admin')
@@ -85,4 +90,5 @@ def get_role_permissions(user):
         'can_edit_uploaded_reports': role in UPLOADED_REPORT_EDIT_ROLES,
         'can_edit_consensus': role in CONSENSUS_DRAFT_ROLES,
         'can_approve_consensus': role in CONSENSUS_APPROVE_ROLES,
+        'can_manage_validation_rules': admin_flag,
     }

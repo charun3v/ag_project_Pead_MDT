@@ -74,6 +74,9 @@
     <a href="{% url 'lookup_manager' %}" class="action-ribbon-btn {% if 'lookup' in request.resolver_match.url_name or request.resolver_match.url_name == 'manage_purposes' %}btn-highlight{% endif %}" title="Centralized Clinical Dropdowns & Reference Tables">
       <i class="bi bi-tags-fill"></i> Reference Lookups
     </a>
+    <a href="{% url 'validation_config' %}" class="action-ribbon-btn {% if request.resolver_match.url_name == 'validation_config' %}btn-highlight{% endif %}" title="Configure MR Number & Phone Number Field Validation Rules">
+      <i class="bi bi-shield-check"></i> Field Validations
+    </a>
     <a href="{% url 'user_list' %}" class="action-ribbon-btn {% if 'user_' in request.resolver_match.url_name %}btn-highlight{% endif %}">
       <i class="bi bi-people-fill"></i> Users
     </a>

@@ -76,10 +76,12 @@
               <div class="col-6 col-md-3">
                 <label class="form-label-compact" for="{{ form.phone.id_for_label }}">Primary Phone</label>
                 {{ form.phone }}
+                {% if form.phone.errors %}<div class="text-danger small">{{ form.phone.errors }}</div>{% endif %}
               </div>
               <div class="col-6 col-md-3">
                 <label class="form-label-compact" for="{{ form.phone_alternate.id_for_label }}">Alternate Phone</label>
                 {{ form.phone_alternate }}
+                {% if form.phone_alternate.errors %}<div class="text-danger small">{{ form.phone_alternate.errors }}</div>{% endif %}
               </div>
               <div class="col-12 col-md-6">
                 <label class="form-label-compact" for="{{ form.address.id_for_label }}">Residential Address</label>

@@ -1,0 +1,274 @@
+{% extends "base.html" %}
+
+{% block title %}Field Validation Rules — Pead MDT{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-2" style="max-width: 920px;">
+  <div class="card card-clinical shadow-sm border-0">
+    <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center py-2 px-3">
+      <div class="d-flex align-items-center gap-2">
+        <i class="bi bi-shield-check fs-5"></i>
+        <div>
+          <h6 class="mb-0 fw-bold">Field Validation Rules (MR Number &amp; Phone Number)</h6>
+          <div style="font-size: 0.72rem; opacity: 0.88;">Configure character length, numeric constraints, and blank rules</div>
+        </div>
+        <span class="badge bg-light text-primary ms-2" style="font-size: 0.68rem;">ADMIN ONLY</span>
+      </div>
+      <a href="{% url 'dashboard' %}" class="btn btn-outline-light btn-sm py-0 px-2">
+        <i class="bi bi-arrow-left me-1"></i> Dashboard
+      </a>
+    </div>
+
+    <div class="card-body p-3">
+      <div class="alert alert-info py-2 px-3 small mb-3">
+        <strong>Clinical Validation Authority:</strong>
+        As Administrator, you can configure exact character lengths, min/max ranges, numeric-only digits, or mandatory checks for patient demographics.
+        Changes apply immediately across <strong>Patient Registration</strong> and <strong>Patient Editing</strong>.
+        <em>SubAdmins and other clinical roles cannot modify these rules.</em>
+      </div>
+
+      <form method="POST" action="{% url 'validation_config' %}">
+        {% csrf_token %}
+
+        <!-- SECTION 1: Hospital / MR Number Validation -->
+        <div class="card mb-3 border-primary">
+          <div class="card-header bg-light d-flex justify-content-between align-items-center py-2">
+            <span class="fw-bold text-primary">
+              <i class="bi bi-person-vcard me-1"></i> Hospital / MR Number (<code>mr_no</code>)
+            </span>
+            <div class="d-flex align-items-center gap-3">
+              <label class="form-check-label small fw-semibold d-flex align-items-center gap-1" style="cursor: pointer;">
+                <input type="hidden" name="mr_is_active" value="0">
+                <input type="checkbox" class="form-check-input mt-0" name="mr_is_active" value="1" {% if mr_config.is_active %}checked{% endif %}>
+                Rule Active
+              </label>
+              <span class="badge bg-danger-subtle text-danger border border-danger-subtle">Mandatory Unique Identifier</span>
+            </div>
+          </div>
+
+          <div class="card-body p-3">
+            <div class="mb-3">
+              <label class="form-label-compact fw-bold mb-1">Character Length Mode:</label>
+              <div class="d-flex flex-wrap gap-3">
+                <label class="form-check-label small fw-semibold d-flex align-items-center gap-1" style="cursor: pointer;">
+                  <input type="radio" class="form-check-input mt-0" name="mr_validation_mode" value="exact" id="mr_mode_exact"
+                         {% if mr_config.validation_mode == 'exact' %}checked{% endif %} onchange="toggleFieldMode('mr');">
+                  Exact Character Length
+                </label>
+                <label class="form-check-label small fw-semibold d-flex align-items-center gap-1" style="cursor: pointer;">
+                  <input type="radio" class="form-check-input mt-0" name="mr_validation_mode" value="range" id="mr_mode_range"
+                         {% if mr_config.validation_mode == 'range' %}checked{% endif %} onchange="toggleFieldMode('mr');">
+                  Length Range (Min / Max)
+                </label>
+                <label class="form-check-label small fw-semibold d-flex align-items-center gap-1" style="cursor: pointer;">
+                  <input type="radio" class="form-check-input mt-0" name="mr_validation_mode" value="any" id="mr_mode_any"
+                         {% if mr_config.validation_mode == 'any' %}checked{% endif %} onchange="toggleFieldMode('mr');">
+                  Any Length (No length restriction)
+                </label>
+              </div>
+            </div>
+
+            <div class="row g-2 mb-3">
+              <div class="col-12 col-md-4">
+                <div id="mr_exact_box" class="p-2 rounded border h-100">
+                  <label class="form-label-compact fw-bold" for="mr_exact_length">Exact Characters:</label>
+                  <input type="number" name="mr_exact_length" id="mr_exact_length" min="1" max="50"
+                         value="{% if mr_config.exact_length is not None %}{{ mr_config.exact_length }}{% endif %}"
+                         class="form-control form-control-sm" placeholder="e.g. 11">
+                  <div class="text-muted mt-1" style="font-size: 0.72rem;">e.g. Must be exactly 11 digits</div>
+                </div>
+              </div>
+              <div class="col-6 col-md-4">
+                <div id="mr_min_box" class="p-2 rounded border h-100">
+                  <label class="form-label-compact fw-bold" for="mr_min_length">Minimum Length:</label>
+                  <input type="number" name="mr_min_length" id="mr_min_length" min="1" max="50"
+                         value="{% if mr_config.min_length is not None %}{{ mr_config.min_length }}{% endif %}"
+                         class="form-control form-control-sm" placeholder="e.g. 4">
+                  <div class="text-muted mt-1" style="font-size: 0.72rem;">Minimum characters required</div>
+                </div>
+              </div>
+              <div class="col-6 col-md-4">
+                <div id="mr_max_box" class="p-2 rounded border h-100">
+                  <label class="form-label-compact fw-bold" for="mr_max_length">Maximum Length:</label>
+                  <input type="number" name="mr_max_length" id="mr_max_length" min="1" max="50"
+                         value="{% if mr_config.max_length is not None %}{{ mr_config.max_length }}{% endif %}"
+                         class="form-control form-control-sm" placeholder="e.g. 20">
+                  <div class="text-muted mt-1" style="font-size: 0.72rem;">Maximum characters allowed</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="d-flex flex-wrap gap-4 py-2 px-1 border-top border-bottom mb-3">
+              <label class="form-check-label small fw-bold text-primary d-flex align-items-center gap-2" style="cursor: pointer;">
+                <input type="checkbox" class="form-check-input mt-0" name="mr_numeric_only" value="1" {% if mr_config.numeric_only %}checked{% endif %}>
+                Allow ONLY Numbers (Digits 0-9)
+              </label>
+              <label class="form-check-label small text-secondary d-flex align-items-center gap-2" style="cursor: pointer;">
+                <input type="checkbox" class="form-check-input mt-0" name="mr_allow_blank" value="1" {% if mr_config.allow_blank %}checked{% endif %}>
+                Allow Blank (Keep unchecked in clinical workflows)
+              </label>
+            </div>
+
+            <div class="row g-2">
+              <div class="col-12 col-md-4">
+                <label class="form-label-compact fw-bold" for="mr_custom_regex">Custom Regex (Optional):</label>
+                <input type="text" name="mr_custom_regex" id="mr_custom_regex" value="{{ mr_config.custom_regex|default:'' }}"
+                       class="form-control form-control-sm font-monospace" placeholder="e.g. ^20\d{9}$">
+              </div>
+              <div class="col-12 col-md-8">
+                <div class="d-flex justify-content-between align-items-center">
+                  <label class="form-label-compact fw-bold" for="mr_custom_msg">Custom Error Message (Optional):</label>
+                  <button type="button" onclick="clearCustomMsg('mr_custom_msg')" class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size: 0.7rem;">
+                    Clear (Use Smart Default)
+                  </button>
+                </div>
+                <input type="text" name="mr_custom_error_message" id="mr_custom_msg" value="{{ mr_config.custom_error_message|default:'' }}"
+                       class="form-control form-control-sm"
+                       placeholder="Leave empty to use automatic smart message (e.g. Hospital / MR Number must be exactly 11 digits)">
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SECTION 2: Phone / Contact Number Validation -->
+        <div class="card mb-3 border-primary">
+          <div class="card-header bg-light d-flex justify-content-between align-items-center py-2">
+            <span class="fw-bold text-primary">
+              <i class="bi bi-telephone-fill me-1"></i> Phone / Contact Number (<code>phone_no</code>)
+            </span>
+            <div class="d-flex align-items-center gap-3">
+              <label class="form-check-label small fw-semibold d-flex align-items-center gap-1" style="cursor: pointer;">
+                <input type="hidden" name="ph_is_active" value="0">
+                <input type="checkbox" class="form-check-input mt-0" name="ph_is_active" value="1" {% if phone_config.is_active %}checked{% endif %}>
+                Rule Active
+              </label>
+              <span class="badge bg-success-subtle text-success border border-success-subtle">Primary &amp; Alternate Phone</span>
+            </div>
+          </div>
+
+          <div class="card-body p-3">
+            <div class="mb-3">
+              <label class="form-label-compact fw-bold mb-1">Character Length Mode:</label>
+              <div class="d-flex flex-wrap gap-3">
+                <label class="form-check-label small fw-semibold d-flex align-items-center gap-1" style="cursor: pointer;">
+                  <input type="radio" class="form-check-input mt-0" name="ph_validation_mode" value="exact" id="ph_mode_exact"
+                         {% if phone_config.validation_mode == 'exact' %}checked{% endif %} onchange="toggleFieldMode('ph');">
+                  Exact Character Length
+                </label>
+                <label class="form-check-label small fw-semibold d-flex align-items-center gap-1" style="cursor: pointer;">
+                  <input type="radio" class="form-check-input mt-0" name="ph_validation_mode" value="range" id="ph_mode_range"
+                         {% if phone_config.validation_mode == 'range' %}checked{% endif %} onchange="toggleFieldMode('ph');">
+                  Length Range (Min / Max)
+                </label>
+                <label class="form-check-label small fw-semibold d-flex align-items-center gap-1" style="cursor: pointer;">
+                  <input type="radio" class="form-check-input mt-0" name="ph_validation_mode" value="any" id="ph_mode_any"
+                         {% if phone_config.validation_mode == 'any' %}checked{% endif %} onchange="toggleFieldMode('ph');">
+                  Any Length (No length restriction)
+                </label>
+              </div>
+            </div>
+
+            <div class="row g-2 mb-3">
+              <div class="col-12 col-md-4">
+                <div id="ph_exact_box" class="p-2 rounded border h-100">
+                  <label class="form-label-compact fw-bold" for="ph_exact_length">Exact Characters:</label>
+                  <input type="number" name="ph_exact_length" id="ph_exact_length" min="1" max="25"
+                         value="{% if phone_config.exact_length is not None %}{{ phone_config.exact_length }}{% endif %}"
+                         class="form-control form-control-sm" placeholder="e.g. 10">
+                  <div class="text-muted mt-1" style="font-size: 0.72rem;">e.g. Must be exactly 10 digits</div>
+                </div>
+              </div>
+              <div class="col-6 col-md-4">
+                <div id="ph_min_box" class="p-2 rounded border h-100">
+                  <label class="form-label-compact fw-bold" for="ph_min_length">Minimum Length:</label>
+                  <input type="number" name="ph_min_length" id="ph_min_length" min="1" max="25"
+                         value="{% if phone_config.min_length is not None %}{{ phone_config.min_length }}{% endif %}"
+                         class="form-control form-control-sm" placeholder="e.g. 10">
+                  <div class="text-muted mt-1" style="font-size: 0.72rem;">Minimum digits required</div>
+                </div>
+              </div>
+              <div class="col-6 col-md-4">
+                <div id="ph_max_box" class="p-2 rounded border h-100">
+                  <label class="form-label-compact fw-bold" for="ph_max_length">Maximum Length:</label>
+                  <input type="number" name="ph_max_length" id="ph_max_length" min="1" max="25"
+                         value="{% if phone_config.max_length is not None %}{{ phone_config.max_length }}{% endif %}"
+                         class="form-control form-control-sm" placeholder="e.g. 15">
+                  <div class="text-muted mt-1" style="font-size: 0.72rem;">Maximum digits allowed</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="d-flex flex-wrap gap-4 py-2 px-1 border-top border-bottom mb-3">
+              <label class="form-check-label small fw-bold text-primary d-flex align-items-center gap-2" style="cursor: pointer;">
+                <input type="checkbox" class="form-check-input mt-0" name="ph_numeric_only" value="1" {% if phone_config.numeric_only %}checked{% endif %}>
+                Allow ONLY Numbers (Digits 0-9, optional leading +)
+              </label>
+              <label class="form-check-label small text-secondary d-flex align-items-center gap-2" style="cursor: pointer;">
+                <input type="checkbox" class="form-check-input mt-0" name="ph_allow_blank" value="1" {% if phone_config.allow_blank %}checked{% endif %}>
+                Allow Blank (Uncheck to make Primary Phone mandatory)
+              </label>
+            </div>
+
+            <div class="row g-2">
+              <div class="col-12 col-md-4">
+                <label class="form-label-compact fw-bold" for="ph_custom_regex">Custom Regex (Optional):</label>
+                <input type="text" name="ph_custom_regex" id="ph_custom_regex" value="{{ phone_config.custom_regex|default:'' }}"
+                       class="form-control form-control-sm font-monospace" placeholder="e.g. ^[6-9]\d{9}$">
+              </div>
+              <div class="col-12 col-md-8">
+                <div class="d-flex justify-content-between align-items-center">
+                  <label class="form-label-compact fw-bold" for="ph_custom_msg">Custom Error Message (Optional):</label>
+                  <button type="button" onclick="clearCustomMsg('ph_custom_msg')" class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size: 0.7rem;">
+                    Clear (Use Smart Default)
+                  </button>
+                </div>
+                <input type="text" name="ph_custom_error_message" id="ph_custom_msg" value="{{ phone_config.custom_error_message|default:'' }}"
+                       class="form-control form-control-sm"
+                       placeholder="Leave empty to use automatic smart message (e.g. Phone / Contact Number must be exactly 10 digits)">
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="d-flex justify-content-end gap-2">
+          <a href="{% url 'dashboard' %}" class="btn btn-outline-secondary btn-sm px-3">Cancel</a>
+          <button type="submit" class="btn btn-primary btn-sm px-4 fw-bold">
+            <i class="bi bi-save me-1"></i> Save Validation Rules
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<script>
+  function clearCustomMsg(inputId) {
+    const el = document.getElementById(inputId);
+    if (el) {
+      el.value = '';
+      el.focus();
+    }
+  }
+
+  function setBoxHighlight(boxEl, active) {
+    if (!boxEl) return;
+    boxEl.style.opacity = active ? '1' : '0.45';
+    boxEl.style.background = active ? '#ffffff' : '#f8fafc';
+    boxEl.style.borderColor = active ? '#0d6efd' : '#dee2e6';
+    boxEl.style.borderWidth = active ? '2px' : '1px';
+  }
+
+  function toggleFieldMode(prefix) {
+    const isExact = document.getElementById(prefix + '_mode_exact').checked;
+    const isRange = document.getElementById(prefix + '_mode_range').checked;
+    setBoxHighlight(document.getElementById(prefix + '_exact_box'), isExact);
+    setBoxHighlight(document.getElementById(prefix + '_min_box'), isRange);
+    setBoxHighlight(document.getElementById(prefix + '_max_box'), isRange);
+  }
+
+  document.addEventListener('DOMContentLoaded', function () {
+    toggleFieldMode('mr');
+    toggleFieldMode('ph');
+  });
+</script>
+{% endblock %}

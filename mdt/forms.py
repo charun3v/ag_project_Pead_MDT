@@ -1,5 +1,6 @@
 from django import forms
 from django.core.exceptions import ValidationError
+from .validators import validate_field_value
 from .models import (
     Patient, ClinicalDetails, MDTConsensus, MDTDefaultSchedule,
     BloodInvestigation, ImagingInvestigation, PathologyInvestigation, MolecularInvestigation,
@@ -39,6 +40,29 @@ class PatientForm(forms.ModelForm):
             'digipin': forms.TextInput(attrs={'class': 'form-control form-control-sm', 'placeholder': 'Digipin if available'}),
             'notes': forms.Textarea(attrs={'class': 'form-control form-control-sm', 'rows': 2, 'placeholder': 'Clinical or demographic notes...'}),
         }
+
+    def clean_mr_no(self):
+        val = (self.cleaned_data.get('mr_no') or '').strip()
+        ok, err = validate_field_value('mr_no', val)
+        if not ok:
+            raise ValidationError(err)
+        return val
+
+    def clean_phone(self):
+        val = (self.cleaned_data.get('phone') or '').strip()
+        ok, err = validate_field_value('phone_no', val)
+        if not ok:
+            raise ValidationError(err)
+        return val
+
+    def clean_phone_alternate(self):
+        val = (self.cleaned_data.get('phone_alternate') or '').strip()
+        if not val:
+            return val
+        ok, err = validate_field_value('phone_no', val, ignore_blank=True)
+        if not ok:
+            raise ValidationError(err)
+        return val
 
 
 class ClinicalDetailsForm(forms.ModelForm):

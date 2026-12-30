@@ -2553,4 +2553,130 @@ class DashboardAndStartMDTTests(TestCase):
             clear_script_prefix()
 
 
+class FieldValidationConfigTests(TestCase):
+    """Tests Administrator-only Field Validation page & enforcement across Patient intake/edit."""
+
+    def setUp(self):
+        from django.contrib.auth.models import User
+        from .models import UserProfile
+
+        self.admin_user = User.objects.create_superuser('fv_admin', 'fv_admin@test.local', 'StrongPass#2026')
+        UserProfile.objects.create(user=self.admin_user, role='Admin', full_name='FV Admin', is_approved=True)
+
+        self.subadmin_user = User.objects.create_user('fv_subadmin', 'fv_sub@test.local', 'StrongPass#2026')
+        UserProfile.objects.create(user=self.subadmin_user, role='SubAdmin', full_name='FV SubAdmin', is_approved=True)
+
+        self.frontdesk_user = User.objects.create_user('fv_fd', 'fv_fd@test.local', 'StrongPass#2026')
+        UserProfile.objects.create(user=self.frontdesk_user, role='Front Desk', full_name='FV FrontDesk', is_approved=True)
+
+    def test_validation_config_rbac_and_persistence_and_form_enforcement(self):
+        from .models import FieldValidationConfig, AuditLog
+
+        admin_client = Client()
+        admin_client.force_login(self.admin_user)
+        sub_client = Client()
+        sub_client.force_login(self.subadmin_user)
+        fd_client = Client()
+        fd_client.force_login(self.frontdesk_user)
+
+        # SubAdmin and Front Desk cannot access Field Validations page
+        self.assertEqual(sub_client.get(reverse('validation_config')).status_code, 302)
+        self.assertEqual(fd_client.get(reverse('validation_config')).status_code, 302)
+        self.assertNotContains(sub_client.get(reverse('dashboard')), reverse('validation_config'))
+
+        # Admin sees Field Validations button & page
+        resp_dash = admin_client.get(reverse('dashboard'))
+        self.assertContains(resp_dash, reverse('validation_config'))
+        resp_get = admin_client.get(reverse('validation_config'))
+        self.assertEqual(resp_get.status_code, 200)
+        self.assertContains(resp_get, 'Hospital / MR Number')
+        self.assertContains(resp_get, 'Phone / Contact Number')
+
+        # Admin configures exact 11-digit numeric MR and mandatory exact 10-digit numeric Phone
+        resp_save = admin_client.post(reverse('validation_config'), {
+            'mr_is_active': '1',
+            'mr_validation_mode': 'exact',
+            'mr_exact_length': '11',
+            'mr_min_length': '4',
+            'mr_max_length': '20',
+            'mr_numeric_only': '1',
+            'mr_custom_regex': r'^20\d{9}$',
+            'mr_custom_error_message': '',
+            'ph_is_active': '1',
+            'ph_validation_mode': 'exact',
+            'ph_exact_length': '10',
+            'ph_min_length': '10',
+            'ph_max_length': '15',
+            'ph_numeric_only': '1',
+            'ph_custom_regex': '',
+            'ph_custom_error_message': '',
+        })
+        self.assertRedirects(resp_save, reverse('validation_config'))
+
+        mr_cfg = FieldValidationConfig.objects.get(field_name='mr_no')
+        ph_cfg = FieldValidationConfig.objects.get(field_name='phone_no')
+        self.assertEqual(mr_cfg.validation_mode, 'exact')
+        self.assertEqual(mr_cfg.exact_length, 11)
+        self.assertTrue(mr_cfg.numeric_only)
+        self.assertFalse(mr_cfg.allow_blank)
+        self.assertEqual(ph_cfg.validation_mode, 'exact')
+        self.assertEqual(ph_cfg.exact_length, 10)
+        self.assertFalse(ph_cfg.allow_blank)
+        self.assertTrue(AuditLog.objects.filter(action='VALIDATION_CONFIG_UPDATE').exists())
+
+        # Invalid MR (non-numeric) and blank phone rejected on patient_create
+        resp_bad = fd_client.post(reverse('patient_create'), {
+            'mr_no': 'ABC12345678',
+            'name': 'Validation Test Patient',
+            'sex': 'M',
+            'date_of_birth': '2020-01-01',
+            'phone': '',
+            'country': 'India',
+        })
+        self.assertEqual(resp_bad.status_code, 200)
+        self.assertContains(resp_bad, 'must contain only numbers')
+        self.assertContains(resp_bad, 'is required and cannot be blank')
+
+        # Wrong length MR + bad alternate phone rejected
+        resp_bad_len = fd_client.post(reverse('patient_create'), {
+            'mr_no': '2026001',
+            'name': 'Validation Test Patient',
+            'sex': 'M',
+            'date_of_birth': '2020-01-01',
+            'phone': '9876543210',
+            'phone_alternate': '12345',
+            'country': 'India',
+        })
+        self.assertEqual(resp_bad_len.status_code, 200)
+        self.assertContains(resp_bad_len, 'must be exactly 11 digits')
+        self.assertContains(resp_bad_len, 'must be exactly 10 digits')
+
+        # Valid 11-digit MR matching regex and 10-digit phone succeeds
+        resp_ok = fd_client.post(reverse('patient_create'), {
+            'mr_no': '20260012345',
+            'name': 'Validation Passed Patient',
+            'sex': 'F',
+            'date_of_birth': '2020-05-10',
+            'phone': '9876543210',
+            'phone_alternate': '',
+            'country': 'India',
+        })
+        self.assertEqual(resp_ok.status_code, 302)
+        pt = Patient.objects.get(mr_no='20260012345')
+
+        # Editing patient also enforces configured rules (e.g. bad phone blocked)
+        pt.is_locked = False
+        pt.save(update_fields=['is_locked'])
+        resp_edit_bad = admin_client.post(reverse('patient_edit', args=[pt.mr_no]), {
+            'mr_no': '20260012345',
+            'name': 'Validation Passed Patient',
+            'sex': 'F',
+            'date_of_birth': '2020-05-10',
+            'phone': '999',
+            'country': 'India',
+        })
+        self.assertEqual(resp_edit_bad.status_code, 200)
+        self.assertContains(resp_edit_bad, 'must be exactly 10 digits')
+
+
 
