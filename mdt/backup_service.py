@@ -4,20 +4,26 @@ import shutil
 import zipfile
 import sqlite3
 import tempfile
+import threading
 from datetime import datetime
 from pathlib import Path
 from django.conf import settings
+from django.contrib.auth.models import User
 from django.utils import timezone
 from django.db import connection, transaction
+from django.db.models import Q
 from django.core.management import call_command
 from .models import (
     BackupSetting, Patient, ClinicalDetails, MDTConsensus, Diagnosis,
     DiseaseCategory, Department, Designation, Institution, State, District,
     PrimarySite, ImagingSite, ImagingType, BloodSpecimenType,
-    PathologySpecimenType, MolecularTestType, DiscussionPurpose,
+    PathologySpecimenType, MolecularTestType, DiscussionPurpose, ReportType,
+    UserProfile, PatientReport, ClinicalPhoto,
     BloodInvestigation, ImagingInvestigation, PathologyInvestigation, MolecularInvestigation
 )
 from .services import write_audit_log
+
+_SCHEDULE_LOCK = threading.Lock()
 
 
 PRESERVED_TABLES_ON_RESTORE = (
@@ -98,22 +104,114 @@ def _create_sqlite_snapshot(temp_db_path):
             dest_conn.close()
 
 
-def create_backup(target_dir=None, include_media=None, user=None, prefix="PeadMDT_Backup_"):
+def _generate_backup_filename(target_dirs, now_local=None, prefix=""):
     """
-    Creates a consistent backup archive (.zip) of the database and optional media attachments.
-    Supports SQLite (binary snapshot) and PostgreSQL (logical Django fixture snapshot).
+    Generates archive filename in `dd_mm_yy_mm_hh_xxxx.zip` format
+    (e.g. `30_12_26_45_22_0001.zip`), ensuring uniqueness across all target folders.
+    When an internal safety/auto prefix is passed, preserves the prefix before `dd_mm_yy_mm_hh_xxxx.zip`.
+    """
+    now_local = now_local or timezone.localtime()
+    stamp = now_local.strftime('%d_%m_%y_%M_%H')
+    clean_prefix = prefix or ""
+    seq = 1
+    while True:
+        candidate = f"{clean_prefix}{stamp}_{seq:04d}.zip"
+        if not any(os.path.exists(os.path.join(d, candidate)) for d in target_dirs if d):
+            return candidate
+        seq += 1
+
+
+def _parse_schedule_time(raw_val):
+    from datetime import time as dt_time
+    if isinstance(raw_val, dt_time):
+        return raw_val
+    if isinstance(raw_val, str):
+        for fmt in ('%H:%M:%S', '%H:%M'):
+            try:
+                return datetime.strptime(raw_val.strip(), fmt).time()
+            except ValueError:
+                continue
+    return dt_time(22, 0, 0)
+
+
+def is_scheduled_backup_due(setting, now_local=None):
+    """Returns True when the configured Daily/Weekly scheduled backup slot has arrived and hasn't run yet."""
+    freq = (getattr(setting, 'schedule_frequency', 'manual') or 'manual').lower()
+    if freq not in ('daily', 'weekly'):
+        return False
+
+    now_local = now_local or timezone.localtime()
+    if freq == 'weekly' and now_local.weekday() != int(getattr(setting, 'schedule_weekday', 6)):
+        return False
+
+    sched_t = _parse_schedule_time(getattr(setting, 'schedule_time', None))
+    tz = timezone.get_current_timezone()
+    scheduled_dt = timezone.make_aware(datetime.combine(now_local.date(), sched_t), tz)
+    if now_local < scheduled_dt:
+        return False
+
+    last_run = getattr(setting, 'last_scheduled_backup_at', None)
+    if last_run:
+        if timezone.is_naive(last_run):
+            last_run = timezone.make_aware(last_run, tz)
+        if timezone.localtime(last_run) >= scheduled_dt:
+            return False
+
+    return True
+
+
+def run_scheduled_backup_if_due(force=False, user=None, now_local=None):
+    """
+    Runs a scheduled backup cleanly under an in-process lock if due (or forced).
+    Writes to both configured Primary & Secondary backup folders.
+    """
+    acquired = _SCHEDULE_LOCK.acquire(blocking=bool(force))
+    if not acquired:
+        return None
+    try:
+        effective_now = now_local or timezone.localtime()
+        setting = BackupSetting.get_settings()
+        if not force and not is_scheduled_backup_due(setting, now_local=effective_now):
+            return None
+
+        res = create_backup(user=user, prefix="", copy_to_secondary=True)
+        BackupSetting.objects.filter(pk=setting.pk).update(last_scheduled_backup_at=effective_now)
+        freq_label = dict(BackupSetting.SCHEDULE_FREQUENCY_CHOICES).get(setting.schedule_frequency, setting.schedule_frequency)
+        write_audit_log(
+            user,
+            "SCHEDULED_BACKUP",
+            "tblBackupSetting",
+            res['filename'],
+            f"{freq_label} scheduled backup saved to {len(res['copied_paths'])} folder(s): {', '.join(res['copied_paths'])}"
+        )
+        return res
+    finally:
+        _SCHEDULE_LOCK.release()
+
+
+def create_backup(target_dir=None, include_media=None, user=None, prefix="", copy_to_secondary=None):
+    """
+    Creates a consistent backup archive (.zip) named `dd_mm_yy_mm_hh_xxxx.zip`
+    containing patient data, user accounts, clinical details, MDT consensus, and optional media.
+    When `target_dir` is omitted (standard backup), writes to both Primary & Secondary configured folders.
     """
     setting = BackupSetting.get_settings()
-    target_dir = target_dir or setting.get_active_directory()
-    os.makedirs(target_dir, exist_ok=True)
+    primary_dir = target_dir or setting.get_active_directory()
+    os.makedirs(primary_dir, exist_ok=True)
+
+    should_copy_secondary = (target_dir is None) if copy_to_secondary is None else bool(copy_to_secondary)
+    secondary_dir = setting.get_secondary_directory() if should_copy_secondary else None
+
+    target_dirs = [primary_dir]
+    if secondary_dir and os.path.normcase(os.path.realpath(secondary_dir)) != os.path.normcase(os.path.realpath(primary_dir)):
+        target_dirs.append(secondary_dir)
 
     if include_media is None:
         include_media = setting.include_media
 
     now_local = timezone.localtime()
-    timestamp_str = now_local.strftime('%Y%m%d_%H%M%S')
-    filename = f"{prefix}{timestamp_str}.zip"
-    final_zip_path = os.path.join(target_dir, filename)
+    filename = _generate_backup_filename(target_dirs, now_local=now_local, prefix=prefix)
+    final_zip_path = os.path.join(primary_dir, filename)
 
     username = user.username if (user and hasattr(user, 'username')) else str(user) if user else 'System'
 
@@ -126,7 +224,7 @@ def create_backup(target_dir=None, include_media=None, user=None, prefix="PeadMD
         else:
             temp_json_path = os.path.join(temp_dir, 'db_dump.json')
             with open(temp_json_path, 'w', encoding='utf-8') as out_f:
-                call_command('dumpdata', 'mdt', indent=2, stdout=out_f)
+                call_command('dumpdata', 'auth.user', 'auth.group', 'mdt', indent=2, stdout=out_f)
             db_arcname = 'db_dump.json'
             db_local_path = temp_json_path
 
@@ -134,6 +232,7 @@ def create_backup(target_dir=None, include_media=None, user=None, prefix="PeadMD
         clinical_count = ClinicalDetails.objects.filter(soft_deleted=False).count()
         mdt_count = MDTConsensus.objects.count()
         diagnosis_count = Diagnosis.objects.filter(soft_deleted=False).count()
+        users_count = User.objects.count()
 
         media_files_count = 0
         media_size_bytes = 0
@@ -145,7 +244,7 @@ def create_backup(target_dir=None, include_media=None, user=None, prefix="PeadMD
 
         manifest = {
             'app_title': 'Peadiatric MDT scheduling and planning platform',
-            'version': '2.1',
+            'version': '2.2',
             'db_engine': connection.vendor,
             'institution': 'Kidwai Memorial Institute of Oncology (KMIO)',
             'created_at': now_local.isoformat(),
@@ -156,10 +255,12 @@ def create_backup(target_dir=None, include_media=None, user=None, prefix="PeadMD
                 'clinical_episodes': clinical_count,
                 'mdt_consensus': mdt_count,
                 'diagnoses': diagnosis_count,
+                'users': users_count,
             },
             'include_media': include_media,
             'media_files_count': media_files_count,
             'media_size_bytes': media_size_bytes,
+            'target_folders': target_dirs,
         }
 
         manifest_path = os.path.join(temp_dir, 'manifest.json')
@@ -177,6 +278,19 @@ def create_backup(target_dir=None, include_media=None, user=None, prefix="PeadMD
                         rel_path = os.path.relpath(full_fpath, settings.MEDIA_ROOT)
                         zf.write(full_fpath, arcname=f"media/{rel_path.replace(os.sep, '/')}")
 
+    copied_paths = [final_zip_path]
+    secondary_filepath = None
+    secondary_error = None
+    if len(target_dirs) > 1:
+        sec_dir = target_dirs[1]
+        try:
+            os.makedirs(sec_dir, exist_ok=True)
+            secondary_filepath = os.path.join(sec_dir, filename)
+            shutil.copy2(final_zip_path, secondary_filepath)
+            copied_paths.append(secondary_filepath)
+        except Exception as sec_exc:
+            secondary_error = str(sec_exc)
+
     file_size = os.path.getsize(final_zip_path)
     setting.last_backup_at = timezone.now()
     setting.last_backup_file = final_zip_path
@@ -184,15 +298,19 @@ def create_backup(target_dir=None, include_media=None, user=None, prefix="PeadMD
     setting.last_modified_by = username
     setting.save()
 
+    sec_note = f" + Secondary: {secondary_filepath}" if secondary_filepath else (f" (Secondary copy failed: {secondary_error})" if secondary_error else "")
     write_audit_log(
         user, "CREATE_BACKUP", "tblBackupSetting", filename,
-        f"Created backup file: {filename} ({file_size / (1024 * 1024):.2f} MB, {patient_count} patients, {mdt_count} MDTs)"
+        f"Created backup file: {filename} ({file_size / (1024 * 1024):.2f} MB, {patient_count} patients, {mdt_count} MDTs, {users_count} users){sec_note}"
     )
 
     return {
         'success': True,
         'filename': filename,
         'filepath': final_zip_path,
+        'secondary_filepath': secondary_filepath,
+        'secondary_error': secondary_error,
+        'copied_paths': copied_paths,
         'size_bytes': file_size,
         'size_mb': round(file_size / (1024 * 1024), 2),
         'manifest': manifest
@@ -532,8 +650,124 @@ def merge_backup_into_database(backup_file_path, user=None):
                                 if d_obj:
                                     district_map[dr['id']] = d_obj
 
-                    for model_cls, name_col in [(Department, 'name'), (Designation, 'name'), (Institution, 'name'), (PrimarySite, 'site')]:
-                        _build_lookup_map(b_cursor, model_cls, name_col)
+                    dept_map = _build_lookup_map(b_cursor, Department, 'name')
+                    desig_map = _build_lookup_map(b_cursor, Designation, 'name')
+                    inst_map = _build_lookup_map(b_cursor, Institution, 'name')
+                    report_type_map = _build_lookup_map(b_cursor, ReportType, 'name')
+                    _build_lookup_map(b_cursor, PrimarySite, 'site')
+
+                    # 1B. Users & Profiles (deduplicated strictly by username; preserves existing accounts & credentials)
+                    users_added = 0
+                    users_updated = 0
+                    users_unchanged = 0
+                    user_id_map = {}
+
+                    b_cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='auth_user';")
+                    if b_cursor.fetchone():
+                        b_profiles_by_uid = {}
+                        b_cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name=?;", (UserProfile._meta.db_table,))
+                        if b_cursor.fetchone():
+                            b_cursor.execute(f'SELECT * FROM "{UserProfile._meta.db_table}";')
+                            for pr_row in b_cursor.fetchall():
+                                b_profiles_by_uid[pr_row['user_id']] = pr_row
+
+                        b_cursor.execute('SELECT * FROM "auth_user";')
+                        for ur in b_cursor.fetchall():
+                            uname = (ur.get('username') or '').strip()
+                            if not uname:
+                                continue
+                            prof_r = b_profiles_by_uid.get(ur['id']) or {}
+                            dept_obj = dept_map.get(prof_r.get('department_id')) if prof_r.get('department_id') else None
+                            desig_obj = desig_map.get(prof_r.get('designation_id')) if prof_r.get('designation_id') else None
+                            inst_obj = inst_map.get(prof_r.get('institution_id')) if prof_r.get('institution_id') else None
+
+                            existing_u = User.objects.filter(username__iexact=uname).first()
+                            if not existing_u:
+                                u_obj = User(
+                                    username=uname,
+                                    first_name=ur.get('first_name') or '',
+                                    last_name=ur.get('last_name') or '',
+                                    email=ur.get('email') or '',
+                                    is_active=bool(ur.get('is_active', True)),
+                                    is_staff=bool(ur.get('is_staff', False)),
+                                    is_superuser=bool(ur.get('is_superuser', False)),
+                                )
+                                pwd_hash = ur.get('password') or ''
+                                if pwd_hash:
+                                    u_obj.password = pwd_hash
+                                else:
+                                    u_obj.set_unusable_password()
+                                u_obj.save()
+
+                                role_val = prof_r.get('role') or ('Admin' if u_obj.is_superuser else 'User')
+                                approver_obj = user_id_map.get(prof_r.get('approved_by_id')) or (user if isinstance(user, User) else None)
+                                UserProfile.objects.update_or_create(
+                                    user=u_obj,
+                                    defaults={
+                                        'prefix': prof_r.get('prefix') or 'Dr.',
+                                        'full_name': prof_r.get('full_name') or ur.get('first_name') or uname,
+                                        'role': role_val,
+                                        'user_level': prof_r.get('user_level') or role_val.upper(),
+                                        'department': dept_obj,
+                                        'designation': desig_obj,
+                                        'institution': inst_obj,
+                                        'in_quick_add_panel': bool(prof_r.get('in_quick_add_panel', False)),
+                                        'is_approved': bool(prof_r.get('is_approved', True)),
+                                        'approved_by': approver_obj,
+                                    }
+                                )
+                                user_id_map[ur['id']] = u_obj
+                                users_added += 1
+                            else:
+                                user_id_map[ur['id']] = existing_u
+                                u_changed = False
+                                if not existing_u.first_name and ur.get('first_name'):
+                                    existing_u.first_name = ur['first_name']
+                                    u_changed = True
+                                if not existing_u.last_name and ur.get('last_name'):
+                                    existing_u.last_name = ur['last_name']
+                                    u_changed = True
+                                if not existing_u.email and ur.get('email'):
+                                    existing_u.email = ur['email']
+                                    u_changed = True
+                                if u_changed:
+                                    existing_u.save()
+
+                                prof_obj, p_created = UserProfile.objects.get_or_create(
+                                    user=existing_u,
+                                    defaults={
+                                        'prefix': prof_r.get('prefix') or 'Dr.',
+                                        'full_name': prof_r.get('full_name') or existing_u.first_name or existing_u.username,
+                                        'role': prof_r.get('role') or ('Admin' if existing_u.is_superuser else 'User'),
+                                        'user_level': (prof_r.get('role') or 'USER').upper(),
+                                        'department': dept_obj,
+                                        'designation': desig_obj,
+                                        'institution': inst_obj,
+                                        'in_quick_add_panel': bool(prof_r.get('in_quick_add_panel', False)),
+                                        'is_approved': bool(prof_r.get('is_approved', True)),
+                                    }
+                                )
+                                p_changed = p_created
+                                if not p_created and prof_r:
+                                    if not prof_obj.full_name and prof_r.get('full_name'):
+                                        prof_obj.full_name = prof_r['full_name']
+                                        p_changed = True
+                                    if not prof_obj.department and dept_obj:
+                                        prof_obj.department = dept_obj
+                                        p_changed = True
+                                    if not prof_obj.designation and desig_obj:
+                                        prof_obj.designation = desig_obj
+                                        p_changed = True
+                                    if not prof_obj.institution and inst_obj:
+                                        prof_obj.institution = inst_obj
+                                        p_changed = True
+                                    if p_changed:
+                                        prof_obj.save()
+
+                                if u_changed or p_changed:
+                                    users_updated += 1
+                                else:
+                                    users_unchanged += 1
 
                     # 2. Patients
                     patients_added = 0
@@ -545,7 +779,7 @@ def merge_backup_into_database(backup_file_path, user=None):
                         if r.get('soft_deleted'):
                             continue
                         mr = str(r['mr_no']).strip()
-                        pt = Patient.objects.filter(mr_no=mr).first()
+                        pt = Patient.objects.filter(mr_no__iexact=mr).first()
 
                         target_cat = cat_map.get(r.get('disease_category_id')) if r.get('disease_category_id') else None
                         target_state = state_map.get(r.get('state_id')) if r.get('state_id') else None
@@ -689,11 +923,34 @@ def merge_backup_into_database(backup_file_path, user=None):
                         if not pt:
                             continue
 
+                        def _blank_or_exact_q(field_name, raw_val):
+                            val = raw_val or ''
+                            if val:
+                                return Q(**{field_name: val})
+                            return Q(**{field_name: ''}) | Q(**{f'{field_name}__isnull': True})
+
                         clin = None
                         if cr.get('mdt_id'):
                             clin = ClinicalDetails.objects.filter(mdt_id=cr['mdt_id']).first()
                         if not clin and cr.get('date_mdt_planned'):
-                            clin = ClinicalDetails.objects.filter(patient=pt, date_mdt_planned=cr['date_mdt_planned']).first()
+                            clin = ClinicalDetails.objects.filter(
+                                patient=pt, date_mdt_planned=cr['date_mdt_planned'], soft_deleted=False
+                            ).first()
+                        if not clin and cr.get('examination_date'):
+                            clin = ClinicalDetails.objects.filter(
+                                _blank_or_exact_q('diagnosis', cr.get('diagnosis')),
+                                patient=pt,
+                                examination_date=cr['examination_date'],
+                                soft_deleted=False,
+                            ).first()
+                        if not clin and not cr.get('date_mdt_planned') and not cr.get('mdt_id'):
+                            clin = ClinicalDetails.objects.filter(
+                                _blank_or_exact_q('diagnosis', cr.get('diagnosis')),
+                                _blank_or_exact_q('presenting_complaints', cr.get('presenting_complaints')),
+                                _blank_or_exact_q('examination_findings', cr.get('examination_findings')),
+                                patient=pt,
+                                soft_deleted=False,
+                            ).first()
 
                         purp_obj = purp_map.get(cr['discussion_purpose_id']) if cr.get('discussion_purpose_id') else None
                         clin_cat = cat_map.get(cr['disease_category_id']) if cr.get('disease_category_id') else None
@@ -733,9 +990,11 @@ def merge_backup_into_database(backup_file_path, user=None):
                                 entered_by=cr.get('entered_by', username),
                             )
                             new_c.save()
+                            clin_target = new_c
                             clinical_map[cr['clinical_id']] = new_c.clinical_id
                             clinical_added += 1
                         else:
+                            clin_target = clin
                             clinical_map[cr['clinical_id']] = clin.clinical_id
                             c_changed = False
 
@@ -748,7 +1007,10 @@ def merge_backup_into_database(backup_file_path, user=None):
 
                             fill_c_empty('height', cr.get('height'))
                             fill_c_empty('weight', cr.get('weight'))
+                            fill_c_empty('examination_date', cr.get('examination_date'))
                             fill_c_empty('stage', cr.get('stage'))
+                            fill_c_empty('diagnosis', cr.get('diagnosis'))
+                            fill_c_empty('secondary_diagnoses', cr.get('secondary_diagnoses'))
                             fill_c_empty('presenting_complaints', cr.get('presenting_complaints'))
                             fill_c_empty('examination_findings', cr.get('examination_findings'))
                             fill_c_empty('prev_tx_history', cr.get('prev_tx_history'))
@@ -766,6 +1028,19 @@ def merge_backup_into_database(backup_file_path, user=None):
                             if c_changed:
                                 clin.save()
                                 clinical_updated += 1
+
+                    # Sync M2M discussion_purposes for imported clinical episodes
+                    m2m_purp_table = ClinicalDetails.discussion_purposes.through._meta.db_table
+                    b_cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name=?;", (m2m_purp_table,))
+                    if b_cursor.fetchone():
+                        b_cursor.execute(f'SELECT * FROM "{m2m_purp_table}";')
+                        for mp_row in b_cursor.fetchall():
+                            live_cid = clinical_map.get(mp_row.get('clinicaldetails_id'))
+                            live_purp = purp_map.get(mp_row.get('discussionpurpose_id'))
+                            if live_cid and live_purp:
+                                live_c = ClinicalDetails.objects.filter(pk=live_cid).first()
+                                if live_c:
+                                    live_c.discussion_purposes.add(live_purp)
 
                     # 5. Diagnostic Investigations (with properly remapped lookup FKs)
                     investigations_added = 0
@@ -898,9 +1173,10 @@ def merge_backup_into_database(backup_file_path, user=None):
                                 inv.save()
                                 investigations_updated += 1
 
-                    # 6. MDT Consensus (never auto-approve from uploaded backup)
+                    # 6. MDT Consensus (deduplicated by clinical_details or mdt_id; never auto-approve from uploaded backup)
                     consensus_added = 0
                     consensus_updated = 0
+                    consensus_map = {}
                     b_cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name=?;", (MDTConsensus._meta.db_table,))
                     if b_cursor.fetchone():
                         b_cursor.execute(f'SELECT * FROM "{MDTConsensus._meta.db_table}";')
@@ -910,8 +1186,10 @@ def merge_backup_into_database(backup_file_path, user=None):
                                 continue
 
                             cons = MDTConsensus.objects.filter(clinical_details=target_c).first()
+                            if not cons and con_r.get('mdt_id'):
+                                cons = MDTConsensus.objects.filter(mdt_id=con_r['mdt_id']).first()
                             if not cons:
-                                MDTConsensus.objects.create(
+                                cons = MDTConsensus.objects.create(
                                     clinical_details=target_c,
                                     mdt_id=con_r.get('mdt_id', target_c.mdt_id),
                                     date_mdt_conducted=con_r.get('date_mdt_conducted') or timezone.localdate(),
@@ -932,9 +1210,77 @@ def merge_backup_into_database(backup_file_path, user=None):
                                     if not getattr(cons, attr, None) and con_r.get(col):
                                         setattr(cons, attr, con_r[col])
                                         cons_changed = True
+                                if not cons.date_mdt_conducted and con_r.get('date_mdt_conducted'):
+                                    cons.date_mdt_conducted = con_r['date_mdt_conducted']
+                                    cons_changed = True
                                 if cons_changed:
                                     cons.save()
                                     consensus_updated += 1
+                            consensus_map[con_r['consensus_id']] = cons
+
+                    # Sync attendee_users M2M cleanly
+                    att_table = MDTConsensus.attendee_users.through._meta.db_table
+                    b_cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name=?;", (att_table,))
+                    if b_cursor.fetchone():
+                        b_cursor.execute(f'SELECT * FROM "{att_table}";')
+                        for ar in b_cursor.fetchall():
+                            cons_obj = consensus_map.get(ar.get('mdtconsensus_id'))
+                            u_obj = user_id_map.get(ar.get('user_id'))
+                            if cons_obj and u_obj:
+                                cons_obj.attendee_users.add(u_obj)
+
+                    # 6B. Uploaded Patient Reports & Clinical Photos (deduplicated)
+                    b_cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name=?;", (PatientReport._meta.db_table,))
+                    if b_cursor.fetchone():
+                        default_rt = ReportType.objects.order_by('display_order', 'id').first()
+                        b_cursor.execute(f'SELECT * FROM "{PatientReport._meta.db_table}";')
+                        for rr in b_cursor.fetchall():
+                            if rr.get('soft_deleted'):
+                                continue
+                            pt = Patient.objects.filter(mr_no__iexact=str(rr.get('patient_id') or '').strip()).first()
+                            if not pt:
+                                continue
+                            rt_obj = report_type_map.get(rr.get('report_type_id')) or default_rt
+                            if not rt_obj:
+                                continue
+                            rel_f = rr.get('file') or ''
+                            exists = PatientReport.objects.filter(
+                                patient=pt, file=rel_f, soft_deleted=False
+                            ).exists() if rel_f else False
+                            if not exists and rel_f:
+                                linked_c = ClinicalDetails.objects.filter(pk=clinical_map.get(rr.get('clinical_details_id'))).first() if rr.get('clinical_details_id') else None
+                                PatientReport.objects.create(
+                                    patient=pt,
+                                    clinical_details=linked_c,
+                                    report_type=rt_obj,
+                                    title=rr.get('title') or os.path.basename(rel_f)[:200],
+                                    file=rel_f,
+                                    original_filename=rr.get('original_filename') or '',
+                                    file_size_bytes=rr.get('file_size_bytes') or 0,
+                                    mime_type=rr.get('mime_type') or '',
+                                    notes=rr.get('notes') or '',
+                                    uploaded_by=rr.get('uploaded_by') or username,
+                                )
+
+                    b_cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name=?;", (ClinicalPhoto._meta.db_table,))
+                    if b_cursor.fetchone():
+                        b_cursor.execute(f'SELECT * FROM "{ClinicalPhoto._meta.db_table}";')
+                        for phr in b_cursor.fetchall():
+                            if phr.get('soft_deleted'):
+                                continue
+                            linked_c = ClinicalDetails.objects.filter(pk=clinical_map.get(phr.get('clinical_details_id'))).first()
+                            img_rel = phr.get('image') or ''
+                            if not linked_c or not img_rel:
+                                continue
+                            if not ClinicalPhoto.objects.filter(clinical_details=linked_c, image=img_rel, soft_deleted=False).exists():
+                                ClinicalPhoto.objects.create(
+                                    clinical_details=linked_c,
+                                    image=img_rel,
+                                    caption=phr.get('caption') or '',
+                                    original_filename=phr.get('original_filename') or '',
+                                    file_size_bytes=phr.get('file_size_bytes') or 0,
+                                    uploaded_by=phr.get('uploaded_by') or username,
+                                )
             finally:
                 b_conn.close()
 
@@ -949,9 +1295,10 @@ def merge_backup_into_database(backup_file_path, user=None):
 
     backup_basename = os.path.basename(backup_file_path)
     summary_msg = (
-        f"Smart Merge from '{backup_basename}': {patients_added} new patients added, "
-        f"{patients_updated} patients updated with missing data, {patients_unchanged} patients unchanged. "
-        f"{clinical_added} new MDT presentations, {investigations_added} investigations imported (draft consensus kept non-approved for local review)."
+        f"Smart Merge from '{backup_basename}': {users_added} new users added ({users_updated} updated), "
+        f"{patients_added} new patients added, {patients_updated} patients updated with missing data, {patients_unchanged} patients unchanged. "
+        f"{clinical_added} new MDT presentations, {investigations_added} investigations, {consensus_added} MDT consensus records imported "
+        f"(draft consensus kept non-approved for local review)."
     )
     write_audit_log(
         user, "MERGE_BACKUP", "tblBackupSetting", backup_basename, summary_msg
@@ -961,6 +1308,9 @@ def merge_backup_into_database(backup_file_path, user=None):
         'success': True,
         'mode': 'merge',
         'message': summary_msg,
+        'users_added': users_added,
+        'users_updated': users_updated,
+        'users_unchanged': users_unchanged,
         'patients_added': patients_added,
         'patients_updated': patients_updated,
         'patients_unchanged': patients_unchanged,

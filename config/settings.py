@@ -55,6 +55,7 @@ MIDDLEWARE = [
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
+    'mdt.middleware.InactivityTimeoutMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
@@ -156,7 +157,7 @@ CSRF_FAILURE_VIEW = 'mdt.views.csrf_failure_view'
 # Session & Cookie Hardening (shared clinical workstations; unique names avoid cross-port localhost collisions)
 SESSION_COOKIE_NAME = os.environ.get('DJANGO_SESSION_COOKIE_NAME', 'pead_mdt_sessionid')
 CSRF_COOKIE_NAME = os.environ.get('DJANGO_CSRF_COOKIE_NAME', 'pead_mdt_csrftoken')
-SESSION_COOKIE_AGE = int(os.environ.get('DJANGO_SESSION_AGE', '1800'))  # 30 minutes
+SESSION_COOKIE_AGE = int(os.environ.get('DJANGO_SESSION_AGE', '300'))  # 5 minutes inactivity timeout
 SESSION_SAVE_EVERY_REQUEST = True
 SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 SESSION_COOKIE_HTTPONLY = True

@@ -1,5 +1,6 @@
 from django import forms
 from django.core.exceptions import ValidationError
+from .text_utils import format_title_case
 from .validators import validate_field_value
 from .models import (
     Patient, ClinicalDetails, MDTConsensus, MDTDefaultSchedule,
@@ -27,7 +28,7 @@ class PatientForm(forms.ModelForm):
         ]
         widgets = {
             'mr_no': forms.TextInput(attrs={'class': 'form-control form-control-sm', 'placeholder': 'e.g. MR00123'}),
-            'name': forms.TextInput(attrs={'class': 'form-control form-control-sm', 'placeholder': 'Full Patient Name'}),
+            'name': forms.TextInput(attrs={'class': 'form-control form-control-sm', 'placeholder': 'Full Patient Name', 'data-title-case': 'true'}),
             'sex': forms.Select(attrs={'class': 'form-select form-select-sm'}),
             'date_of_birth': forms.DateInput(attrs={'class': 'form-control form-control-sm', 'type': 'date', 'id': 'id_dob'}),
             'phone': forms.TextInput(attrs={'class': 'form-control form-control-sm', 'placeholder': 'Primary Phone'}),
@@ -40,6 +41,9 @@ class PatientForm(forms.ModelForm):
             'digipin': forms.TextInput(attrs={'class': 'form-control form-control-sm', 'placeholder': 'Digipin if available'}),
             'notes': forms.Textarea(attrs={'class': 'form-control form-control-sm', 'rows': 2, 'placeholder': 'Clinical or demographic notes...'}),
         }
+
+    def clean_name(self):
+        return format_title_case(self.cleaned_data.get('name') or '')
 
     def clean_mr_no(self):
         val = (self.cleaned_data.get('mr_no') or '').strip()
@@ -76,10 +80,10 @@ class ClinicalDetailsForm(forms.ModelForm):
         ]
         widgets = {
             'disease_category': forms.Select(attrs={'class': 'form-select form-select-sm', 'id': 'id_disease_category'}),
-            'diagnosis': forms.TextInput(attrs={'class': 'form-control form-control-sm', 'placeholder': 'Episode Diagnosis (cascades to master on save)'}),
+            'diagnosis': forms.TextInput(attrs={'class': 'form-control form-control-sm', 'placeholder': 'Episode Diagnosis (cascades to master on save)', 'data-title-case': 'true'}),
             'diagnosis_certainty': forms.Select(attrs={'class': 'form-select form-select-sm', 'id': 'id_diagnosis_certainty'}),
             'stage': forms.TextInput(attrs={'class': 'form-control form-control-sm', 'placeholder': 'e.g. Stage III / High Risk'}),
-            'secondary_diagnoses': forms.Textarea(attrs={'class': 'form-control form-control-sm', 'rows': 2, 'id': 'id_secondary_diagnoses', 'placeholder': 'Additional or secondary diagnoses (e.g. metastasis, concurrent condition)...'}),
+            'secondary_diagnoses': forms.Textarea(attrs={'class': 'form-control form-control-sm', 'rows': 2, 'id': 'id_secondary_diagnoses', 'placeholder': 'Additional or secondary diagnoses (e.g. metastasis, concurrent condition)...', 'data-title-case': 'true'}),
             'height': forms.NumberInput(attrs={'class': 'form-control form-control-sm', 'step': '0.1', 'id': 'id_height', 'placeholder': 'cm'}),
             'weight': forms.NumberInput(attrs={'class': 'form-control form-control-sm', 'step': '0.1', 'id': 'id_weight', 'placeholder': 'kg'}),
             'examination_date': forms.DateInput(format='%Y-%m-%d', attrs={'class': 'form-control form-control-sm', 'type': 'date', 'id': 'id_examination_date'}),
@@ -101,6 +105,13 @@ class ClinicalDetailsForm(forms.ModelForm):
         self.fields['diagnosis_certainty'].required = False
         self.fields['examination_date'].required = True
         self.fields['examination_date'].error_messages['required'] = 'Date of Examination is mandatory.'
+
+    def clean_diagnosis(self):
+        return format_title_case(self.cleaned_data.get('diagnosis') or '')
+
+    def clean_secondary_diagnoses(self):
+        val = self.cleaned_data.get('secondary_diagnoses')
+        return format_title_case(val) if val else val
 
     def clean_diagnosis_certainty(self):
         val = (self.cleaned_data.get('diagnosis_certainty') or '').strip()

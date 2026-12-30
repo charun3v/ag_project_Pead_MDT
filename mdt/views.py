@@ -24,6 +24,7 @@ from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_POST
+from .text_utils import format_title_case
 
 from .models import (
     Patient, ClinicalDetails, MDTConsensus, State, District, PrimarySite,
@@ -293,7 +294,7 @@ def register_account_view(request):
 
     if request.method == 'POST':
         prefix = request.POST.get('prefix', 'Dr.').strip()
-        first_name = request.POST.get('first_name', '').strip()
+        first_name = format_title_case(request.POST.get('first_name', ''))
         username = request.POST.get('username', '').strip().lower()
         dept_id = request.POST.get('department', '').strip()
         desig_id = request.POST.get('designation', '').strip()
@@ -393,9 +394,35 @@ def register_account_view(request):
 
 @login_required
 def logout_view(request):
-    write_audit_log(request.user, "LOGOUT", "tblUsers", request.user.username, "User logged out")
-    logout(request)
+    reason = request.GET.get('reason', '').strip()
+    if reason == 'inactivity':
+        mins = max(1, round(int(getattr(settings, 'SESSION_COOKIE_AGE', 300)) / 60))
+        write_audit_log(
+            request.user,
+            "AUTO_LOGOUT_INACTIVITY",
+            "tblUsers",
+            request.user.username,
+            f"User auto-logged out after {mins} minute(s) of inactivity",
+        )
+        logout(request)
+        messages.warning(
+            request,
+            f"You were automatically logged out due to {mins} minutes of inactivity. Please sign in again.",
+        )
+    else:
+        write_audit_log(request.user, "LOGOUT", "tblUsers", request.user.username, "User logged out")
+        logout(request)
     return redirect('login')
+
+
+@login_required
+@never_cache
+def session_keepalive_view(request):
+    """Refreshes the active user session while typing/navigating without page reload."""
+    return JsonResponse({
+        'ok': True,
+        'timeout_seconds': int(getattr(settings, 'SESSION_COOKIE_AGE', 300)),
+    })
 
 
 @login_required
@@ -887,7 +914,7 @@ def diagnosis_detail_view(request, mr_no, diagnosis_id=None):
         diagnosis.laterality = request.POST.get('laterality', '').strip()
 
         # Full diagnosis text (manually entered / auto-assembled)
-        diagnosis.diagnosis_description = request.POST.get('diagnosis_description', '').strip()
+        diagnosis.diagnosis_description = format_title_case(request.POST.get('diagnosis_description', ''))
 
         # Histology & Grade
         diagnosis.histology = request.POST.get('histology', '').strip()
@@ -1218,7 +1245,7 @@ def _extract_additional_diagnoses_from_post(request):
     certs = request.POST.getlist('additional_diagnosis_certainty')
     items = []
     for idx, raw_text in enumerate(texts):
-        clean_text = (raw_text or '').strip()
+        clean_text = format_title_case(raw_text or '')
         if not clean_text:
             continue
         raw_cert = certs[idx] if idx < len(certs) else 'Provisional'
@@ -2048,9 +2075,9 @@ def consensus_edit(request, consensus_id):
                 c.save()
                 _sync_attendee_users(c)
 
-                new_diag = request.POST.get('updated_diagnosis', '').strip()
+                new_diag = format_title_case(request.POST.get('updated_diagnosis', ''))
                 new_cat_id = request.POST.get('updated_disease_category', '').strip()
-                new_sec_diag = request.POST.get('updated_secondary_diagnoses', '').strip()
+                new_sec_diag = format_title_case(request.POST.get('updated_secondary_diagnoses', ''))
 
                 cat_obj = DiseaseCategory.objects.filter(id=new_cat_id).first() if new_cat_id else None
                 fields_to_update = []
@@ -2092,9 +2119,9 @@ def consensus_edit(request, consensus_id):
                     c.save()
                     _sync_attendee_users(c)
 
-                    new_diag = request.POST.get('updated_diagnosis', '').strip()
+                    new_diag = format_title_case(request.POST.get('updated_diagnosis', ''))
                     new_cat_id = request.POST.get('updated_disease_category', '').strip()
-                    new_sec_diag = request.POST.get('updated_secondary_diagnoses', '').strip()
+                    new_sec_diag = format_title_case(request.POST.get('updated_secondary_diagnoses', ''))
 
                     cat_obj = DiseaseCategory.objects.filter(id=new_cat_id).first() if new_cat_id else None
                     fields_to_update = ['status']
@@ -2256,7 +2283,7 @@ def api_add_panel_member(request):
     if not can_edit_consensus(request.user):
         return JsonResponse({'success': False, 'error': 'Permission denied.'}, status=403)
     if request.method == 'POST':
-        name = request.POST.get('name', '').strip()
+        name = format_title_case(request.POST.get('name', ''))
         specialty = request.POST.get('specialty', '').strip()
         if not name:
             return JsonResponse({'success': False, 'error': 'Name is required.'}, status=400)
@@ -2444,7 +2471,7 @@ def api_add_discussion_purpose(request):
         return JsonResponse({'error': 'Access denied: Administrators only'}, status=403)
 
     if request.method == 'POST':
-        name = request.POST.get('name', '').strip()
+        name = format_title_case(request.POST.get('name', ''))
         if not name:
             return JsonResponse({'error': 'Purpose name cannot be empty'}, status=400)
 
@@ -2603,7 +2630,7 @@ def user_create_view(request):
     if request.method == 'POST':
         uname = request.POST.get('username', '').strip().lower()
         prefix = request.POST.get('prefix', 'Dr.').strip()
-        fname = request.POST.get('first_name', '').strip()
+        fname = format_title_case(request.POST.get('first_name', ''))
         email = request.POST.get('email', '').strip()
         pword = request.POST.get('password', '').strip()
         role = request.POST.get('role', 'Consultant').strip()
@@ -2703,7 +2730,7 @@ def user_edit_view(request, user_id):
 
     if request.method == 'POST':
         prefix = request.POST.get('prefix', 'Dr.').strip()
-        fname = request.POST.get('first_name', '').strip()
+        fname = format_title_case(request.POST.get('first_name', ''))
         email = request.POST.get('email', '').strip()
         role = request.POST.get('role', 'Consultant').strip()
         dept_id = request.POST.get('department', '').strip()
@@ -2889,7 +2916,7 @@ def user_approve_view(request, user_id):
 
     if request.method == 'POST':
         prefix = request.POST.get('prefix', profile.prefix or 'Dr.').strip()
-        fname = request.POST.get('first_name', target_user.first_name).strip()
+        fname = format_title_case(request.POST.get('first_name', target_user.first_name))
         role = request.POST.get('role', profile.role).strip()
         if role not in valid_roles:
             messages.error(request, "Invalid role selection.")
@@ -3967,14 +3994,44 @@ def backup_manager_view(request):
 
     setting = BackupSetting.get_settings()
     active_dir = setting.get_active_directory()
+    secondary_dir = setting.get_secondary_directory()
+
+    def _resolve_folder_for_action():
+        folder_key = request.POST.get('folder', 'primary').strip().lower()
+        if folder_key == 'secondary' and secondary_dir:
+            return secondary_dir
+        return active_dir
 
     if request.method == 'POST':
         action = request.POST.get('action') or 'save_draft'
 
         if action == 'save_settings':
             new_dir = request.POST.get('backup_directory', '').strip()
+            new_sec_dir = request.POST.get('secondary_backup_directory', '').strip()
             include_media = bool(request.POST.get('include_media') == '1')
             auto_backup = bool(request.POST.get('auto_backup_on_mdt_finalization') == '1')
+            freq = request.POST.get('schedule_frequency', 'manual').strip().lower()
+            valid_freqs = {c[0] for c in BackupSetting.SCHEDULE_FREQUENCY_CHOICES}
+            if freq not in valid_freqs:
+                freq = 'manual'
+
+            raw_time = request.POST.get('schedule_time', '').strip()
+            parsed_time = setting.schedule_time
+            if raw_time:
+                for fmt in ('%H:%M', '%H:%M:%S'):
+                    try:
+                        parsed_time = datetime.strptime(raw_time, fmt).time()
+                        break
+                    except ValueError:
+                        continue
+
+            raw_weekday = request.POST.get('schedule_weekday', '').strip()
+            try:
+                parsed_weekday = int(raw_weekday) if raw_weekday != '' else setting.schedule_weekday
+                if not 0 <= parsed_weekday <= 6:
+                    parsed_weekday = 6
+            except ValueError:
+                parsed_weekday = setting.schedule_weekday
 
             if new_dir:
                 try:
@@ -3982,25 +4039,70 @@ def backup_manager_view(request):
                     os.makedirs(resolved_dir, exist_ok=True)
                     setting.backup_directory = resolved_dir
                 except Exception as e:
-                    messages.error(request, f"Unable to use designated directory '{new_dir}': {e}")
+                    messages.error(request, f"Unable to use primary folder '{new_dir}': {e}")
                     return redirect('backup_manager')
             else:
                 setting.backup_directory = str(settings.BASE_DIR / 'backups')
 
+            if new_sec_dir:
+                try:
+                    resolved_sec = str(Path(new_sec_dir).resolve())
+                    if os.path.normcase(resolved_sec) == os.path.normcase(str(Path(setting.backup_directory).resolve())):
+                        messages.warning(request, "Secondary backup folder matches the primary folder; leaving secondary blank.")
+                        setting.secondary_backup_directory = ''
+                    else:
+                        os.makedirs(resolved_sec, exist_ok=True)
+                        setting.secondary_backup_directory = resolved_sec
+                except Exception as e:
+                    messages.error(request, f"Unable to use secondary folder '{new_sec_dir}': {e}")
+                    return redirect('backup_manager')
+            else:
+                setting.secondary_backup_directory = ''
+
             setting.include_media = include_media
             setting.auto_backup_on_mdt_finalization = auto_backup
+            setting.schedule_frequency = freq
+            setting.schedule_time = parsed_time
+            setting.schedule_weekday = parsed_weekday
             setting.last_modified_by = request.user.username
             setting.save()
-            messages.success(request, f"Backup configuration updated. Designated folder set to: '{setting.get_active_directory()}'")
+
+            write_audit_log(
+                request.user,
+                "BACKUP_CONFIG",
+                "tblBackupSetting",
+                "1",
+                f"Primary: {setting.get_active_directory()} | Secondary: {setting.get_secondary_directory() or 'None'} | Schedule: {freq} at {parsed_time.strftime('%H:%M')}"
+            )
+            sched_note = (
+                f"Scheduled {setting.get_schedule_frequency_display()}"
+                + (f" ({setting.get_schedule_weekday_display()})" if freq == 'weekly' else "")
+                + f" at {parsed_time.strftime('%H:%M')}."
+                if freq != 'manual'
+                else "Manual backup schedule."
+            )
+            sec_msg = f" Secondary folder: '{setting.get_secondary_directory()}'." if setting.get_secondary_directory() else ""
+            messages.success(
+                request,
+                f"Backup configuration updated. Primary folder: '{setting.get_active_directory()}'.{sec_msg} {sched_note}"
+            )
             return redirect('backup_manager')
 
         elif action == 'create_backup':
             try:
                 res = create_backup(user=request.user)
+                dest_msg = f"saved to primary folder"
+                if res.get('secondary_filepath'):
+                    dest_msg = f"saved to BOTH configured folders ({res['filepath']} and {res['secondary_filepath']})"
                 messages.success(
                     request,
-                    f"Backup successfully generated! File: '{res['filename']}' ({res['size_mb']} MB) saved to designated folder."
+                    f"Backup generated! File: '{res['filename']}' ({res['size_mb']} MB) {dest_msg}."
                 )
+                if res.get('secondary_error'):
+                    messages.warning(
+                        request,
+                        f"Primary backup succeeded, but copying to Secondary Folder failed: {res['secondary_error']}"
+                    )
             except Exception as e:
                 messages.error(request, f"Backup generation failed: {e}")
             return redirect('backup_manager')
@@ -4009,17 +4111,19 @@ def backup_manager_view(request):
         elif action == 'merge_local':
             filename = request.POST.get('filename', '').strip()
             clean_filename = os.path.basename(filename)
-            backup_path = os.path.join(active_dir, clean_filename)
+            backup_path = os.path.join(_resolve_folder_for_action(), clean_filename)
 
             try:
                 res = merge_backup_into_database(backup_path, user=request.user)
                 messages.success(
                     request,
                     f"Smart Merge Complete from '{clean_filename}'! "
-                    f"Added {res['patients_added']} new patients, updated {res['patients_updated']} existing patients with missing data "
-                    f"({res['patients_unchanged']} already up-to-date — zero duplicate patients created). "
-                    f"Imported {res['clinical_added']} MDT presentations and {res['investigations_added']} investigation reports. "
-                    f"Safety snapshot preserved: '{res['safety_snapshot']}'."
+                    f"Users: +{res['users_added']} new / {res['users_updated']} updated; "
+                    f"Patients: +{res['patients_added']} new / {res['patients_updated']} enriched ({res['patients_unchanged']} unchanged — zero duplicates); "
+                    f"Clinical episodes: +{res['clinical_added']} ({res['clinical_updated']} updated); "
+                    f"MDT consensus: +{res['consensus_added']} ({res['consensus_updated']} updated); "
+                    f"Investigations: +{res['investigations_added']}. "
+                    f"Safety snapshot: '{res['safety_snapshot']}'."
                 )
             except Exception as e:
                 messages.error(request, f"Smart merge failed: {e}")
@@ -4034,7 +4138,7 @@ def backup_manager_view(request):
 
             try:
                 os.makedirs(active_dir, exist_ok=True)
-                target_filename = f"Uploaded_{timezone.localtime().strftime('%Y%m%d_%H%M%S')}_{os.path.basename(uploaded_file.name)}"
+                target_filename = f"Uploaded_{timezone.localtime().strftime('%d_%m_%y_%M_%H')}_{os.path.basename(uploaded_file.name)}"
                 target_path = os.path.join(active_dir, target_filename)
                 with open(target_path, 'wb+') as destination:
                     for chunk in uploaded_file.chunks():
@@ -4044,10 +4148,12 @@ def backup_manager_view(request):
                 messages.success(
                     request,
                     f"Smart Merge Complete from '{uploaded_file.name}'! "
-                    f"Added {res['patients_added']} new patients, updated {res['patients_updated']} existing patients with missing data "
-                    f"({res['patients_unchanged']} already up-to-date — zero duplicate patients created). "
-                    f"Imported {res['clinical_added']} MDT presentations and {res['investigations_added']} investigation reports. "
-                    f"Safety snapshot preserved: '{res['safety_snapshot']}'."
+                    f"Users: +{res['users_added']} new / {res['users_updated']} updated; "
+                    f"Patients: +{res['patients_added']} new / {res['patients_updated']} enriched ({res['patients_unchanged']} unchanged — zero duplicates); "
+                    f"Clinical episodes: +{res['clinical_added']} ({res['clinical_updated']} updated); "
+                    f"MDT consensus: +{res['consensus_added']} ({res['consensus_updated']} updated); "
+                    f"Investigations: +{res['investigations_added']}. "
+                    f"Safety snapshot: '{res['safety_snapshot']}'."
                 )
             except Exception as e:
                 messages.error(request, f"Smart merge failed: {e}")
@@ -4057,7 +4163,7 @@ def backup_manager_view(request):
         elif action == 'restore_local':
             filename = request.POST.get('filename', '').strip()
             clean_filename = os.path.basename(filename)
-            backup_path = os.path.join(active_dir, clean_filename)
+            backup_path = os.path.join(_resolve_folder_for_action(), clean_filename)
 
             confirm_text = request.POST.get('confirm_restore', '').strip().upper()
             if confirm_text != 'OVERWRITE':
@@ -4090,7 +4196,7 @@ def backup_manager_view(request):
 
             try:
                 os.makedirs(active_dir, exist_ok=True)
-                target_filename = f"Uploaded_{timezone.localtime().strftime('%Y%m%d_%H%M%S')}_{os.path.basename(uploaded_file.name)}"
+                target_filename = f"Uploaded_{timezone.localtime().strftime('%d_%m_%y_%M_%H')}_{os.path.basename(uploaded_file.name)}"
                 target_path = os.path.join(active_dir, target_filename)
                 with open(target_path, 'wb+') as destination:
                     for chunk in uploaded_file.chunks():
@@ -4110,7 +4216,7 @@ def backup_manager_view(request):
         elif action == 'delete_backup':
             filename = request.POST.get('filename', '').strip()
             clean_filename = os.path.basename(filename)
-            target_path = os.path.join(active_dir, clean_filename)
+            target_path = os.path.join(_resolve_folder_for_action(), clean_filename)
             if os.path.exists(target_path):
                 try:
                     os.remove(target_path)
@@ -4123,6 +4229,8 @@ def backup_manager_view(request):
 
     backups = list_backups(active_dir)
     dir_stats = get_directory_stats(active_dir)
+    secondary_backups = list_backups(secondary_dir) if secondary_dir else []
+    secondary_dir_stats = get_directory_stats(secondary_dir) if secondary_dir else None
     total_backups = len(backups)
     total_backup_size_bytes = sum(b['size_bytes'] for b in backups)
     total_backup_size_mb = round(total_backup_size_bytes / (1024 * 1024), 2)
@@ -4130,23 +4238,34 @@ def backup_manager_view(request):
     return render(request, 'mdt/backup_manager.html', {
         'setting': setting,
         'active_dir': active_dir,
+        'secondary_dir': secondary_dir,
         'backups': backups,
+        'secondary_backups': secondary_backups,
         'dir_stats': dir_stats,
+        'secondary_dir_stats': secondary_dir_stats,
         'total_backups': total_backups,
         'total_backup_size_mb': total_backup_size_mb,
+        'schedule_frequency_choices': BackupSetting.SCHEDULE_FREQUENCY_CHOICES,
+        'weekday_choices': BackupSetting.WEEKDAY_CHOICES,
+        'schedule_time_str': setting.schedule_time.strftime('%H:%M') if hasattr(setting.schedule_time, 'strftime') else str(setting.schedule_time)[:5],
     })
 
 
 @login_required
 def backup_download_view(request, filename):
-    """Securely downloads a backup zip file from the designated backup folder."""
+    """Securely downloads a backup zip file from the configured primary or secondary backup folder."""
     if not is_admin_only(request.user):
         messages.error(request, "Permission denied.")
         return redirect('dashboard')
 
     clean_filename = os.path.basename(filename)
     setting = BackupSetting.get_settings()
-    file_path = os.path.join(setting.get_active_directory(), clean_filename)
+    folder = request.GET.get('folder', 'primary').strip().lower()
+    if folder == 'secondary' and setting.get_secondary_directory():
+        base_dir = setting.get_secondary_directory()
+    else:
+        base_dir = setting.get_active_directory()
+    file_path = os.path.join(base_dir, clean_filename)
 
     if not os.path.exists(file_path):
         raise Http404("Backup file not found.")

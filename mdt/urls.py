@@ -5,6 +5,7 @@ urlpatterns = [
     path('', views.dashboard, name='dashboard'),
     path('login/', views.login_view, name='login'),
     path('logout/', views.logout_view, name='logout'),
+    path('api/session-keepalive/', views.session_keepalive_view, name='api_session_keepalive'),
     path('accounts/register/', views.register_account_view, name='register_account'),
     
     # Patient URLs

@@ -133,11 +133,35 @@
   {% url 'dashboard' as app_root_url %}
   <script>
     window.APP_BASE_URL = "{{ app_root_url|escapejs }}".replace(/\/+$/, '');
+    {% if user.is_authenticated %}
+    window.IDLE_LOGOUT_SECONDS = {{ idle_logout_seconds|default:300 }};
+    window.IDLE_LOGOUT_URL = "{% url 'logout' %}?reason=inactivity";
+    window.SESSION_KEEPALIVE_URL = "{% url 'api_session_keepalive' %}";
+    {% endif %}
   </script>
+  {% if user.is_authenticated %}
+  <!-- Inactivity Auto-Logout Warning Modal -->
+  <div class="modal fade" id="modalIdleWarning" tabindex="-1" aria-hidden="true" data-bs-backdrop="static" data-bs-keyboard="false">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+      <div class="modal-content border-warning shadow">
+        <div class="modal-header bg-warning text-dark py-2">
+          <h6 class="modal-title fw-bold mb-0"><i class="bi bi-hourglass-split me-1"></i> Session Expiring Soon</h6>
+        </div>
+        <div class="modal-body py-3 text-center small">
+          <p class="mb-2">No activity detected. Auto-logout in <strong id="idleCountdownSeconds" class="text-danger fs-6">30</strong> seconds.</p>
+          <div class="d-flex justify-content-center gap-2">
+            <button type="button" id="btnIdleStayLoggedIn" class="btn btn-primary btn-sm fw-semibold">Stay Logged In</button>
+            <a href="{% url 'logout' %}" class="btn btn-outline-secondary btn-sm">Logout Now</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  {% endif %}
   <!-- Sortable JS for Drag-and-Drop Reordering -->
   <script src="{% static 'js/sortable.min.js' %}"></script>
   <!-- Custom Compact Clinical JS -->
-  <script src="{% static 'js/compact_clinical.js' %}?v=2.4.0"></script>
+  <script src="{% static 'js/compact_clinical.js' %}?v=2.4.2"></script>
   <script>
     document.addEventListener('DOMContentLoaded', function () {
       if (window.bootstrap && bootstrap.Tooltip) {

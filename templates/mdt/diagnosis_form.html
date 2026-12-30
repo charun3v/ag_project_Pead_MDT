@@ -221,7 +221,7 @@
               ✨ Auto-Assemble
             </button>
           </div>
-          <input type="text" name="diagnosis_description" id="id_diagnosis_description" class="form-control form-control-sm fw-bold text-primary" style="max-width: 420px;" value="{% if diagnosis %}{{ diagnosis.diagnosis_description }}{% elif patient.diagnosis %}{{ patient.diagnosis }}{% endif %}" placeholder="e.g. Medulloblastoma, High Risk" required>
+          <input type="text" name="diagnosis_description" id="id_diagnosis_description" data-title-case="true" class="form-control form-control-sm fw-bold text-primary" style="max-width: 420px;" value="{% if diagnosis %}{{ diagnosis.diagnosis_description }}{% elif patient.diagnosis %}{{ patient.diagnosis }}{% endif %}" placeholder="e.g. Medulloblastoma, High Risk" required>
           <div class="text-muted mt-1" style="font-size: 0.7rem;">
             Type or auto-assemble the complete diagnosis. Populates summaries, encounters, and reports.
           </div>
@@ -357,7 +357,8 @@ function autoAssembleDiagnosis() {
   }
 
   if (parts.length > 0 && diagInput) {
-    diagInput.value = parts.join(' ');
+    const joined = parts.join(' ');
+    diagInput.value = window.toClinicalTitleCase ? window.toClinicalTitleCase(joined) : joined;
   }
 }
 </script>

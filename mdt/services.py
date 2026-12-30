@@ -2,6 +2,7 @@ from datetime import date
 from django.db import transaction
 from django.utils import timezone
 from django.urls import reverse
+from .text_utils import format_title_case
 from .models import (
     MDTYearSequence, AuditLog, Patient, ClinicalDetails,
     MDTConsensus, MDTConsensusVersion, Diagnosis, DiseaseCategory,
@@ -78,7 +79,9 @@ def cascade_diagnosis(patient_mr, new_diagnosis, user=None, disease_category=Non
     try:
         patient = Patient.objects.get(mr_no=patient_mr)
         old_diag = patient.diagnosis or ""
-        new_diag = (new_diagnosis or "").strip()
+        new_diag = format_title_case(new_diagnosis or "")
+        if secondary_diagnoses is not None:
+            secondary_diagnoses = format_title_case(secondary_diagnoses)
 
         cat_obj = None
         if disease_category:

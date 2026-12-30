@@ -11,4 +11,5 @@ def role_permissions_context(request):
         'role_perms': perms,
         'user_is_admin': is_admin(user),
         'ai_cdis_enabled': bool(getattr(settings, 'AI_CDIS_ENABLED', False)),
+        'idle_logout_seconds': int(getattr(settings, 'SESSION_COOKIE_AGE', 300)),
     }

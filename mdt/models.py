@@ -2,8 +2,10 @@ from django.db import models
 from django.contrib.auth.models import User
 from django.utils import timezone
 import math
+import os
 import re
 from datetime import date, datetime, time, timedelta
+from .text_utils import format_title_case
 
 
 # ==========================================
@@ -149,6 +151,11 @@ class MDTPanelMember(models.Model):
             return f"{self.name} ({self.specialty})"
         return self.name
 
+    def save(self, *args, **kwargs):
+        if self.name:
+            self.name = format_title_case(self.name)
+        super().save(*args, **kwargs)
+
 
 class Department(models.Model):
     name = models.CharField(max_length=255, unique=True, verbose_name="Department Name")
@@ -247,6 +254,11 @@ class UserProfile(models.Model):
         dept_str = f" - {self.department.name}" if self.department else ""
         return f"{self.get_display_name()} ({self.role}{dept_str})"
 
+    def save(self, *args, **kwargs):
+        if self.full_name:
+            self.full_name = format_title_case(self.full_name)
+        super().save(*args, **kwargs)
+
 
 
 # ==========================================
@@ -299,6 +311,15 @@ class Patient(models.Model):
 
     def __str__(self):
         return f"{self.mr_no} - {self.name}"
+
+    def save(self, *args, **kwargs):
+        if self.name:
+            self.name = format_title_case(self.name)
+        if self.diagnosis:
+            self.diagnosis = format_title_case(self.diagnosis)
+        if self.secondary_diagnoses:
+            self.secondary_diagnoses = format_title_case(self.secondary_diagnoses)
+        super().save(*args, **kwargs)
 
     def format_age(self, as_of_date=None):
         """
@@ -428,6 +449,8 @@ class Diagnosis(models.Model):
         return f"{self.patient.name} - {self.diagnosis_description or cat}{stage}"
 
     def save(self, *args, **kwargs):
+        if self.diagnosis_description:
+            self.diagnosis_description = format_title_case(self.diagnosis_description)
         super().save(*args, **kwargs)
         if self.is_current and not self.soft_deleted:
             # Unset primary flag on other diagnoses for this patient
@@ -523,14 +546,51 @@ def get_next_mdt_date(ref_date=None):
 class BackupSetting(models.Model):
     """
     Stores system backup configuration managed by Administrator.
-    Designated folder can be customized by Admin.
+    Supports dual backup folders (primary + optional secondary) and scheduled daily/weekly backups.
     """
+    SCHEDULE_FREQUENCY_CHOICES = [
+        ('manual', 'Manual Only'),
+        ('daily', 'Daily'),
+        ('weekly', 'Weekly'),
+    ]
+    WEEKDAY_CHOICES = [
+        (0, 'Monday'),
+        (1, 'Tuesday'),
+        (2, 'Wednesday'),
+        (3, 'Thursday'),
+        (4, 'Friday'),
+        (5, 'Saturday'),
+        (6, 'Sunday'),
+    ]
+
     backup_directory = models.CharField(
         max_length=500,
         default='',
         blank=True,
-        verbose_name="Designated Backup Folder"
+        verbose_name="Designated Primary Backup Folder"
     )
+    secondary_backup_directory = models.CharField(
+        max_length=500,
+        default='',
+        blank=True,
+        verbose_name="Designated Secondary Backup Folder"
+    )
+    schedule_frequency = models.CharField(
+        max_length=20,
+        choices=SCHEDULE_FREQUENCY_CHOICES,
+        default='manual',
+        verbose_name="Automated Backup Frequency"
+    )
+    schedule_time = models.TimeField(
+        default='22:00',
+        verbose_name="Scheduled Backup Time"
+    )
+    schedule_weekday = models.IntegerField(
+        choices=WEEKDAY_CHOICES,
+        default=6,
+        verbose_name="Weekly Backup Day"
+    )
+    last_scheduled_backup_at = models.DateTimeField(null=True, blank=True)
     include_media = models.BooleanField(
         default=True,
         verbose_name="Include Uploaded Attachments & Scans in Backup"
@@ -557,6 +617,22 @@ class BackupSetting(models.Model):
             return self.backup_directory.strip()
         from django.conf import settings
         return str(settings.BASE_DIR / 'backups')
+
+    def get_secondary_directory(self):
+        sec = (self.secondary_backup_directory or '').strip()
+        return sec or None
+
+    def get_target_directories(self):
+        """Returns deduplicated ordered list of active backup folders (Primary, plus Secondary if set)."""
+        dirs = [self.get_active_directory()]
+        seen = {os.path.normcase(os.path.realpath(dirs[0]))}
+        sec = self.get_secondary_directory()
+        if sec:
+            norm_sec = os.path.normcase(os.path.realpath(sec))
+            if norm_sec not in seen:
+                dirs.append(sec)
+                seen.add(norm_sec)
+        return dirs
 
     @classmethod
     def get_settings(cls):
@@ -641,6 +717,24 @@ class ClinicalDetails(models.Model):
     def __str__(self):
         return f"Clinical #{self.clinical_id} - {self.patient.name} ({self.status})"
 
+    def save(self, *args, **kwargs):
+        if self.diagnosis:
+            self.diagnosis = format_title_case(self.diagnosis)
+        if self.secondary_diagnoses:
+            self.secondary_diagnoses = format_title_case(self.secondary_diagnoses)
+        if isinstance(self.additional_diagnoses, list):
+            normalized_add = []
+            for entry in self.additional_diagnoses:
+                if isinstance(entry, dict):
+                    item = dict(entry)
+                    if item.get('diagnosis'):
+                        item['diagnosis'] = format_title_case(str(item['diagnosis']))
+                    normalized_add.append(item)
+                else:
+                    normalized_add.append(entry)
+            self.additional_diagnoses = normalized_add
+        super().save(*args, **kwargs)
+
     @staticmethod
     def _normalize_certainty(value):
         return 'Final' if str(value or '').strip().lower() == 'final' else 'Provisional'
@@ -678,7 +772,7 @@ class ClinicalDetails(models.Model):
                 cert = 'Provisional'
                 part = part[:-13].strip()
             if part:
-                items.append({'diagnosis': part, 'certainty': cert})
+                items.append({'diagnosis': format_title_case(part), 'certainty': cert})
         return items
 
     def get_selected_purposes(self):

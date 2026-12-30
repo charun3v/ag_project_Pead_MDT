@@ -1,5 +1,54 @@
 // Compact Clinical Interactive Utilities
 
+function toClinicalTitleCase(value) {
+  if (value === null || value === undefined) return value;
+  return String(value)
+    .split(/\r?\n/)
+    .map(function (line) {
+      const cleaned = line.replace(/[ \t]+/g, ' ').trim();
+      if (!cleaned) return '';
+      return cleaned.replace(/(^|[^A-Za-z0-9'\u2019])([A-Za-z])([A-Za-z]*)/g, function (_, pre, first, rest) {
+        return pre + first.toUpperCase() + rest.toLowerCase();
+      });
+    })
+    .join('\n')
+    .trim();
+}
+window.toClinicalTitleCase = toClinicalTitleCase;
+
+const TITLE_CASE_SELECTOR = [
+  '[data-title-case="true"]',
+  'input[name="additional_diagnosis_text"]',
+  'input[name="first_name"]',
+  '#id_diagnosis_description',
+  'input[name="updated_diagnosis"]',
+  'input[name="updated_secondary_diagnoses"]',
+].join(', ');
+
+document.addEventListener('blur', function (e) {
+  const target = e.target;
+  if (!target || typeof target.matches !== 'function' || target.disabled || target.readOnly) return;
+  if (target.matches(TITLE_CASE_SELECTOR) && typeof target.value === 'string' && target.value.trim()) {
+    const formatted = toClinicalTitleCase(target.value);
+    if (formatted !== target.value) {
+      target.value = formatted;
+    }
+  }
+}, true);
+
+document.addEventListener('submit', function (e) {
+  const form = e.target;
+  if (!form || typeof form.querySelectorAll !== 'function') return;
+  form.querySelectorAll(TITLE_CASE_SELECTOR).forEach(function (el) {
+    if (!el.disabled && !el.readOnly && typeof el.value === 'string' && el.value.trim()) {
+      const formatted = toClinicalTitleCase(el.value);
+      if (formatted !== el.value) {
+        el.value = formatted;
+      }
+    }
+  });
+}, true);
+
 document.addEventListener('DOMContentLoaded', function () {
   // 0. Global Bootstrap Tooltip Initialization
   if (typeof bootstrap !== 'undefined' && bootstrap.Tooltip) {
@@ -318,4 +367,129 @@ document.addEventListener('DOMContentLoaded', function () {
       }
     }
   });
+
+  // 6. Auto-Logout After 5 Minutes (300s) of Inactivity
+  const idleTotalSeconds = Number(window.IDLE_LOGOUT_SECONDS || 0);
+  const idleLogoutUrl = window.IDLE_LOGOUT_URL || '';
+  if (idleTotalSeconds > 0 && idleLogoutUrl) {
+    const STORAGE_KEY = 'pead_mdt_last_activity_ms';
+    const LOGOUT_SYNC_KEY = 'pead_mdt_auto_logout_at';
+    const KEEPALIVE_INTERVAL_MS = 60000;
+    const WARNING_SECONDS = Math.min(30, Math.floor(idleTotalSeconds / 3));
+
+    const modalEl = document.getElementById('modalIdleWarning');
+    const countdownEl = document.getElementById('idleCountdownSeconds');
+    const stayBtn = document.getElementById('btnIdleStayLoggedIn');
+    let warningModal = null;
+    let lastActivityMs = Date.now();
+    let lastKeepaliveMs = Date.now();
+    let isLoggingOut = false;
+
+    const getStoredActivityMs = () => {
+      try {
+        const raw = Number(localStorage.getItem(STORAGE_KEY) || 0);
+        return isNaN(raw) ? 0 : raw;
+      } catch (err) {
+        return 0;
+      }
+    };
+
+    const setStoredActivityMs = (ts) => {
+      try {
+        localStorage.setItem(STORAGE_KEY, String(ts));
+      } catch (err) {
+        // Ignore storage restrictions
+      }
+    };
+
+    const pingKeepalive = (forcePing) => {
+      if (!window.SESSION_KEEPALIVE_URL || isLoggingOut) return;
+      const now = Date.now();
+      if (!forcePing && (now - lastKeepaliveMs) < KEEPALIVE_INTERVAL_MS) return;
+      lastKeepaliveMs = now;
+      fetch(window.SESSION_KEEPALIVE_URL, {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      })
+        .then((resp) => {
+          if (resp.status === 401) {
+            triggerAutoLogout();
+          }
+        })
+        .catch(() => {});
+    };
+
+    const hideWarning = () => {
+      if (warningModal) {
+        warningModal.hide();
+      }
+    };
+
+    const triggerAutoLogout = () => {
+      if (isLoggingOut) return;
+      isLoggingOut = true;
+      try {
+        localStorage.setItem(LOGOUT_SYNC_KEY, String(Date.now()));
+      } catch (err) {}
+      window.location.href = idleLogoutUrl;
+    };
+
+    const recordActivity = (forcePing) => {
+      if (isLoggingOut) return;
+      const now = Date.now();
+      lastActivityMs = now;
+      setStoredActivityMs(now);
+      hideWarning();
+      pingKeepalive(Boolean(forcePing));
+    };
+
+    setStoredActivityMs(lastActivityMs);
+
+    ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart', 'click', 'input'].forEach((evtName) => {
+      document.addEventListener(evtName, () => recordActivity(false), { passive: true, capture: true });
+    });
+
+    if (stayBtn) {
+      stayBtn.addEventListener('click', () => recordActivity(true));
+    }
+
+    window.addEventListener('storage', (e) => {
+      if (e.key === STORAGE_KEY && e.newValue) {
+        const synced = Number(e.newValue);
+        if (!isNaN(synced) && synced > lastActivityMs) {
+          lastActivityMs = synced;
+          hideWarning();
+        }
+      } else if (e.key === LOGOUT_SYNC_KEY && e.newValue) {
+        triggerAutoLogout();
+      }
+    });
+
+    window.setInterval(() => {
+      if (isLoggingOut) return;
+      const storedTs = getStoredActivityMs();
+      if (storedTs > lastActivityMs) {
+        lastActivityMs = storedTs;
+      }
+      const idleSec = Math.floor((Date.now() - lastActivityMs) / 1000);
+      const remaining = idleTotalSeconds - idleSec;
+
+      if (remaining <= 0) {
+        triggerAutoLogout();
+        return;
+      }
+      if (remaining <= WARNING_SECONDS && modalEl) {
+        if (countdownEl) {
+          countdownEl.textContent = String(remaining);
+        }
+        if (window.bootstrap && bootstrap.Modal) {
+          warningModal = warningModal || bootstrap.Modal.getOrCreateInstance(modalEl);
+          warningModal.show();
+        }
+      } else {
+        hideWarning();
+      }
+    }, 1000);
+  }
 });

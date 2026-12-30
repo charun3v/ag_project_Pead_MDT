@@ -876,7 +876,7 @@ class PeadMDTTests(TestCase):
         self.patient.refresh_from_db()
         self.assertEqual(self.patient.diagnosis, 'Medulloblastoma (High Risk)')
         self.assertEqual(self.patient.disease_category.name, 'CNS Tumours (Brain / Spinal)')
-        self.assertEqual(self.patient.secondary_diagnoses, 'Secondary leptomeningeal spread')
+        self.assertEqual(self.patient.secondary_diagnoses, 'Secondary Leptomeningeal Spread')
 
         # 4. Test Clinical Follow-up MDT and Pre-populate endpoint
         clin1 = ClinicalDetails.objects.create(
@@ -1090,7 +1090,7 @@ class PeadMDTTests(TestCase):
         )
         self.patient.refresh_from_db()
         self.assertEqual(self.patient.get_primary_diagnosis(), diag1)
-        self.assertEqual(self.patient.diagnosis, 'Medulloblastoma (WNT-activated)')
+        self.assertEqual(self.patient.diagnosis, 'Medulloblastoma (Wnt-Activated)')
         self.assertEqual(self.patient.disease_category, cat_cns)
 
         # Attach clinical episode with pathology and molecular investigations to verify auto-suggestions
@@ -2120,7 +2120,7 @@ class DashboardAndStartMDTTests(TestCase):
             'date_mdt_planned': planned,
             'mdt_discussion_for': 'Adjuvant chemotherapy plan',
         })
-        clin = ClinicalDetails.objects.filter(patient=self.patient, diagnosis='Wilms Tumor Stage II').first()
+        clin = ClinicalDetails.objects.filter(patient=self.patient, diagnosis='Wilms Tumor Stage Ii').first()
         self.assertIsNotNone(clin)
         self.assertEqual(clin.status, 'Scheduled')
         self.assertIsNotNone(clin.mdt_id)
@@ -2156,12 +2156,12 @@ class DashboardAndStartMDTTests(TestCase):
         self.assertIsNotNone(clin)
         self.assertEqual(clin.diagnosis_certainty, 'Provisional')
         self.assertEqual(clin.additional_diagnoses, [
-            {'diagnosis': 'Posterior fossa syndrome', 'certainty': 'Provisional'},
-            {'diagnosis': 'Obstructive hydrocephalus', 'certainty': 'Final'},
+            {'diagnosis': 'Posterior Fossa Syndrome', 'certainty': 'Provisional'},
+            {'diagnosis': 'Obstructive Hydrocephalus', 'certainty': 'Final'},
         ])
         self.assertEqual(
             clin.secondary_diagnoses,
-            'Posterior fossa syndrome (Provisional); Obstructive hydrocephalus (Final)'
+            'Posterior Fossa Syndrome (Provisional); Obstructive Hydrocephalus (Final)'
         )
 
         # 2. Clinical form renders divided sections, + button, and saved tagged rows
@@ -2170,8 +2170,8 @@ class DashboardAndStartMDTTests(TestCase):
         self.assertContains(resp_edit, 'Oncologic Diagnosis &amp; Staging')
         self.assertContains(resp_edit, 'History &amp; Physical Examination')
         self.assertContains(resp_edit, 'btnAddDiagnosisRow')
-        self.assertContains(resp_edit, 'Posterior fossa syndrome')
-        self.assertContains(resp_edit, 'Obstructive hydrocephalus')
+        self.assertContains(resp_edit, 'Posterior Fossa Syndrome')
+        self.assertContains(resp_edit, 'Obstructive Hydrocephalus')
 
         # 3. Update primary diagnosis to Final and remove one additional diagnosis
         resp_update = self.client.post(reverse('clinical_edit', args=[clin.clinical_id]), {
@@ -2190,14 +2190,14 @@ class DashboardAndStartMDTTests(TestCase):
         clin.refresh_from_db()
         self.assertEqual(clin.diagnosis_certainty, 'Final')
         self.assertEqual(clin.additional_diagnoses, [
-            {'diagnosis': 'Obstructive hydrocephalus', 'certainty': 'Final'},
+            {'diagnosis': 'Obstructive Hydrocephalus', 'certainty': 'Final'},
         ])
-        self.assertEqual(clin.secondary_diagnoses, 'Obstructive hydrocephalus (Final)')
+        self.assertEqual(clin.secondary_diagnoses, 'Obstructive Hydrocephalus (Final)')
 
         # 4. Legacy secondary_diagnoses text parses cleanly without additional_diagnoses JSON
         legacy_clin = ClinicalDetails(secondary_diagnoses='Lung metastasis (Final); Anemia')
         self.assertEqual(legacy_clin.get_additional_diagnoses_list(), [
-            {'diagnosis': 'Lung metastasis', 'certainty': 'Final'},
+            {'diagnosis': 'Lung Metastasis', 'certainty': 'Final'},
             {'diagnosis': 'Anemia', 'certainty': 'Provisional'},
         ])
 
@@ -2427,7 +2427,7 @@ class DashboardAndStartMDTTests(TestCase):
         )
         resp_summary = self.client.get(reverse('report_clinical_summary', args=[minimal_clin.clinical_id]))
         self.assertEqual(resp_summary.status_code, 200)
-        self.assertContains(resp_summary, 'Minimal PDF Patient')
+        self.assertContains(resp_summary, 'Minimal Pdf Patient')
         self.assertContains(resp_summary, 'Hepatoblastoma')
         for forbidden in [
             'Pending Approval',
@@ -2451,7 +2451,7 @@ class DashboardAndStartMDTTests(TestCase):
         )
         resp_full = self.client.get(reverse('report_mdt_full', args=[minimal_cons.consensus_id]))
         self.assertEqual(resp_full.status_code, 200)
-        self.assertContains(resp_full, 'Minimal PDF Patient')
+        self.assertContains(resp_full, 'Minimal Pdf Patient')
         self.assertContains(resp_full, 'Hepatoblastoma')
         for forbidden in [
             'Not specified',
@@ -2677,6 +2677,303 @@ class FieldValidationConfigTests(TestCase):
         })
         self.assertEqual(resp_edit_bad.status_code, 200)
         self.assertContains(resp_edit_bad, 'must be exactly 10 digits')
+
+
+class DualFolderScheduledBackupAndImportTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_superuser(username='bk_admin', password='StrongAdmin#2026!', email='bkadmin@kmio.org')
+        UserProfile.objects.create(user=self.admin, role='Admin', full_name='Backup Admin')
+
+        self.consult = User.objects.create_user(username='bk_consult', password='StrongUser#2026!', first_name='Ravi')
+        UserProfile.objects.create(user=self.consult, role='Consultant', full_name='Dr. Ravi Shankar', prefix='Dr.')
+
+        self.purpose = DiscussionPurpose.objects.create(name='Initial Staging & Treatment Planning', display_order=1)
+        self.client = Client()
+        self.client.login(username='bk_admin', password='StrongAdmin#2026!')
+
+    def test_dual_folder_naming_schedule_and_zero_duplicate_import_with_users(self):
+        import os
+        import re
+        import tempfile
+        from datetime import datetime, time as dt_time
+        from django.utils import timezone
+        from django.core.management import call_command
+        from mdt.backup_service import create_backup, is_scheduled_backup_due, run_scheduled_backup_if_due, merge_backup_into_database, list_backups
+
+        with tempfile.TemporaryDirectory() as dir1, tempfile.TemporaryDirectory() as dir2:
+            # 1. Admin configures 2 backup folders + Daily schedule via Backup Manager UI
+            resp_cfg = self.client.post(reverse('backup_manager'), {
+                'action': 'save_settings',
+                'backup_directory': dir1,
+                'secondary_backup_directory': dir2,
+                'schedule_frequency': 'daily',
+                'schedule_time': '22:30',
+                'schedule_weekday': '6',
+                'include_media': '1',
+                'auto_backup_on_mdt_finalization': '1',
+            })
+            self.assertEqual(resp_cfg.status_code, 302)
+            setting = BackupSetting.get_settings()
+            self.assertEqual(os.path.realpath(setting.get_active_directory()), os.path.realpath(dir1))
+            self.assertEqual(os.path.realpath(setting.get_secondary_directory()), os.path.realpath(dir2))
+            self.assertEqual(setting.schedule_frequency, 'daily')
+            self.assertEqual(setting.schedule_time, dt_time(22, 30))
+
+            # UI renders both folders and schedule controls
+            resp_page = self.client.get(reverse('backup_manager'))
+            self.assertEqual(resp_page.status_code, 200)
+            self.assertContains(resp_page, 'Backup Folder 1')
+            self.assertContains(resp_page, 'Backup Folder 2')
+            self.assertContains(resp_page, 'dd_mm_yy_mm_hh_xxxx.zip')
+            self.assertContains(resp_page, 'Secondary Mirror Folder Archives')
+
+            # 2. Seed Patient, Draft Clinical Details (without mdt_id or date_mdt_planned), Scheduled Clinical + MDT Consensus
+            pt = Patient.objects.create(
+                mr_no='MR_BK_101',
+                name='Backup Import Child',
+                sex='M',
+                date_of_birth=date(2020, 4, 15),
+                diagnosis='Retinoblastoma',
+                entered_by='bk_consult',
+            )
+            clin_draft = ClinicalDetails.objects.create(
+                patient=pt,
+                diagnosis='Retinoblastoma',
+                presenting_complaints='Leukocoria left eye',
+                status='Draft',
+                entered_by='bk_consult',
+            )
+            clin_sched = ClinicalDetails.objects.create(
+                patient=pt,
+                mdt_id='PED20260000777',
+                diagnosis='Retinoblastoma Group D',
+                date_mdt_planned=date.today() + timedelta(days=3),
+                status='Scheduled',
+                discussion_purpose=self.purpose,
+                entered_by='bk_consult',
+            )
+            cons = MDTConsensus.objects.create(
+                clinical_details=clin_sched,
+                mdt_id='PED20260000777',
+                attendees='Dr. Ravi Shankar',
+                mdt_discussion='Evaluate systemic vs intra-arterial chemotherapy',
+                consensus='Start VEC chemotherapy cycles',
+                status='Approved',
+                entered_by='bk_consult',
+            )
+            cons.attendee_users.add(self.consult)
+
+            # 3. Scheduled check before 22:30 is False; at 22:35 is True; executes & copies to BOTH folders with dd_mm_yy_mm_hh_xxxx.zip
+            tz = timezone.get_current_timezone()
+            before_dt = timezone.make_aware(datetime.combine(date.today(), dt_time(22, 15)), tz)
+            due_dt = timezone.make_aware(datetime.combine(date.today(), dt_time(22, 35)), tz)
+            self.assertFalse(is_scheduled_backup_due(setting, now_local=before_dt))
+            self.assertTrue(is_scheduled_backup_due(setting, now_local=due_dt))
+
+            res_sched = run_scheduled_backup_if_due(force=False, now_local=due_dt)
+            self.assertIsNotNone(res_sched)
+            fname = res_sched['filename']
+            self.assertRegex(fname, r'^\d{2}_\d{2}_\d{2}_\d{2}_\d{2}_\d{4}\.zip$')
+            self.assertTrue(os.path.exists(os.path.join(dir1, fname)))
+            self.assertTrue(os.path.exists(os.path.join(dir2, fname)))
+            self.assertGreaterEqual(res_sched['manifest']['db_records']['users'], 2)
+
+            # Should NOT run again for the same day/slot once completed
+            setting.refresh_from_db()
+            self.assertFalse(is_scheduled_backup_due(setting, now_local=due_dt))
+
+            # Weekly schedule check: only due on configured weekday
+            setting.schedule_frequency = 'weekly'
+            setting.schedule_weekday = (due_dt.weekday() + 1) % 7
+            setting.last_scheduled_backup_at = None
+            setting.save()
+            self.assertFalse(is_scheduled_backup_due(setting, now_local=due_dt))
+            setting.schedule_weekday = due_dt.weekday()
+            setting.save()
+            self.assertTrue(is_scheduled_backup_due(setting, now_local=due_dt))
+            call_command('run_scheduled_backup', '--force')
+            self.assertGreaterEqual(len(list_backups(dir1)), 2)
+            self.assertGreaterEqual(len(list_backups(dir2)), 2)
+
+            # Download endpoint works for secondary folder too
+            resp_dl_sec = self.client.get(reverse('backup_download', args=[fname]) + '?folder=secondary')
+            self.assertEqual(resp_dl_sec.status_code, 200)
+            resp_dl_sec.close()
+
+            # 4. Simulate data loss (delete patient/episodes/consensus + deleted user), import backup, AND import AGAIN -> ZERO duplicates!
+            backup_path = os.path.join(dir2, fname)
+            MDTConsensus.objects.all().delete()
+            ClinicalDetails.objects.all().delete()
+            Patient.objects.all().delete()
+            User.objects.filter(username='bk_consult').delete()
+
+            merge1 = merge_backup_into_database(backup_path, user=self.admin)
+            self.assertTrue(merge1['success'])
+            self.assertEqual(merge1['users_added'], 1)
+            self.assertEqual(merge1['patients_added'], 1)
+            self.assertEqual(merge1['clinical_added'], 2)
+            self.assertEqual(merge1['consensus_added'], 1)
+            self.assertTrue(User.objects.filter(username='bk_consult').exists())
+            restored_cons = MDTConsensus.objects.get(mdt_id='PED20260000777')
+            self.assertEqual(restored_cons.status, 'Draft')
+            self.assertTrue(restored_cons.attendee_users.filter(username='bk_consult').exists())
+
+            # Re-importing the exact same backup a second time creates ZERO duplicates at User, Patient, Clinical, and MDT levels!
+            merge2 = merge_backup_into_database(backup_path, user=self.admin)
+            self.assertEqual(merge2['users_added'], 0)
+            self.assertEqual(merge2['patients_added'], 0)
+            self.assertEqual(merge2['clinical_added'], 0)
+            self.assertEqual(merge2['consensus_added'], 0)
+            self.assertEqual(User.objects.filter(username='bk_consult').count(), 1)
+            self.assertEqual(Patient.objects.filter(mr_no='MR_BK_101').count(), 1)
+            self.assertEqual(ClinicalDetails.objects.filter(patient__mr_no='MR_BK_101').count(), 2)
+            self.assertEqual(MDTConsensus.objects.filter(mdt_id='PED20260000777').count(), 1)
+
+
+class TitleCaseFormattingTests(TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.admin = User.objects.create_user(
+            username='tc_admin', password='Password#123', first_name='System Admin', is_staff=True, is_superuser=True
+        )
+        UserProfile.objects.create(user=self.admin, role='Admin', full_name='System Admin', is_approved=True)
+        self.client.force_login(self.admin)
+        self.purpose = DiscussionPurpose.objects.create(name='Initial Staging', is_active=True)
+
+    def test_format_title_case_helper_and_end_to_end_flows(self):
+        from .text_utils import format_title_case
+
+        self.assertEqual(format_title_case('john doe'), 'John Doe')
+        self.assertEqual(format_title_case('RAVI   KUMAR'), 'Ravi Kumar')
+        self.assertEqual(format_title_case("ewing's sarcoma"), "Ewing's Sarcoma")
+        self.assertEqual(format_title_case('non-hodgkin lymphoma'), 'Non-Hodgkin Lymphoma')
+
+        # 1. Patient creation & edit normalize Patient.name to Title Case
+        resp_pt = self.client.post(reverse('patient_create'), {
+            'mr_no': 'MRTC9001',
+            'name': 'arjun   SHARMA',
+            'sex': 'M',
+            'date_of_birth': '2019-04-10',
+            'country': 'India',
+        })
+        self.assertEqual(resp_pt.status_code, 302)
+        pt = Patient.objects.get(mr_no='MRTC9001')
+        self.assertEqual(pt.name, 'Arjun Sharma')
+
+        # 2. User creation & edit normalize User.first_name and UserProfile.full_name (keeping username lowercase)
+        resp_u = self.client.post(reverse('user_create'), {
+            'username': 'dr_kavitha',
+            'prefix': 'Dr.',
+            'first_name': 'KAVITHA   nair',
+            'email': 'kavitha@example.org',
+            'password': 'StrongPass#123',
+            'role': 'Consultant',
+        })
+        self.assertEqual(resp_u.status_code, 302)
+        u = User.objects.get(username='dr_kavitha')
+        self.assertEqual(u.username, 'dr_kavitha')
+        self.assertEqual(u.first_name, 'Kavitha Nair')
+        self.assertEqual(u.profile.full_name, 'Kavitha Nair')
+
+        # Panel member name auto-formats too
+        resp_pm = self.client.post(reverse('api_add_panel_member'), {
+            'name': 'dr. visiting ONCOLOGIST',
+            'specialty': 'Medical Oncology',
+        })
+        self.assertEqual(resp_pm.status_code, 200)
+        self.assertEqual(resp_pm.json()['name'], 'Dr. Visiting Oncologist')
+
+        # 3. Diagnosis model, Clinical episode, and Consensus update all enforce Title Case on Diagnosis
+        resp_diag = self.client.post(reverse('diagnosis_detail', args=[pt.mr_no]), {
+            'diagnosis_description': "ewing's   SARCOMA",
+            'is_current': '1',
+        })
+        self.assertEqual(resp_diag.status_code, 302)
+        pt.refresh_from_db()
+        self.assertEqual(pt.diagnosis, "Ewing's Sarcoma")
+        self.assertEqual(pt.diagnoses.first().diagnosis_description, "Ewing's Sarcoma")
+
+        resp_clin = self.client.post(reverse('clinical_create', args=[pt.mr_no]), {
+            'action': 'schedule_mdt',
+            'diagnosis': 'acute LYMPHOBLASTIC leukemia',
+            'diagnosis_certainty': 'Provisional',
+            'examination_date': date.today().strftime('%Y-%m-%d'),
+            'additional_diagnoses_submitted': '1',
+            'additional_diagnosis_text': ['tumor lysis SYNDROME'],
+            'additional_diagnosis_certainty': ['Final'],
+            'date_mdt_planned': (date.today() + timedelta(days=2)).strftime('%Y-%m-%d'),
+            'discussion_purpose': str(self.purpose.purpose_id),
+        })
+        self.assertEqual(resp_clin.status_code, 302)
+        clin = ClinicalDetails.objects.filter(patient=pt).first()
+        self.assertEqual(clin.diagnosis, 'Acute Lymphoblastic Leukemia')
+        self.assertEqual(clin.additional_diagnoses, [{'diagnosis': 'Tumor Lysis Syndrome', 'certainty': 'Final'}])
+        self.assertEqual(clin.secondary_diagnoses, 'Tumor Lysis Syndrome (Final)')
+
+
+class InactivityAutoLogoutTests(TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.user = User.objects.create_user(
+            username='idle_doc', password='StrongPass#123', first_name='Idle Doctor'
+        )
+        UserProfile.objects.create(user=self.user, role='Consultant', full_name='Idle Doctor', is_approved=True)
+        self.client.force_login(self.user)
+
+    def test_five_minute_inactivity_auto_logout_server_and_client(self):
+        import time as pytime
+        from django.conf import settings
+
+        self.assertEqual(settings.SESSION_COOKIE_AGE, 300)
+
+        # 1. Dashboard renders 300s idle timer, warning modal, and keepalive endpoint
+        resp_dash = self.client.get(reverse('dashboard'))
+        self.assertEqual(resp_dash.status_code, 200)
+        self.assertContains(resp_dash, 'window.IDLE_LOGOUT_SECONDS = 300;')
+        self.assertContains(resp_dash, 'modalIdleWarning')
+        self.assertContains(resp_dash, 'api/session-keepalive/')
+
+        # 2. Keepalive endpoint works while session is active
+        resp_ka = self.client.get(reverse('api_session_keepalive'))
+        self.assertEqual(resp_ka.status_code, 200)
+        self.assertEqual(resp_ka.json(), {'ok': True, 'timeout_seconds': 300})
+
+        # 3. After >300s of inactivity, HTML navigation logs out and redirects to login
+        sess = self.client.session
+        sess['_last_activity_ts'] = pytime.time() - 305
+        sess.save()
+
+        resp_expired = self.client.get(reverse('dashboard'))
+        self.assertRedirects(resp_expired, reverse('login'))
+        self.assertFalse(resp_expired.wsgi_request.user.is_authenticated)
+        self.assertTrue(
+            AuditLog.objects.filter(username='idle_doc', action='AUTO_LOGOUT_INACTIVITY').exists()
+        )
+
+        # 4. Expired AJAX request returns 401 session_expired
+        self.client.force_login(self.user)
+        self.client.get(reverse('dashboard'))
+        sess = self.client.session
+        sess['_last_activity_ts'] = pytime.time() - 305
+        sess.save()
+        resp_ajax = self.client.get(
+            reverse('api_session_keepalive'),
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(resp_ajax.status_code, 401)
+        self.assertTrue(resp_ajax.json().get('session_expired'))
+
+        # 5. Browser-triggered /logout/?reason=inactivity logs out with audit entry
+        self.client.force_login(self.user)
+        AuditLog.objects.filter(username='idle_doc', action='AUTO_LOGOUT_INACTIVITY').delete()
+        resp_client_idle = self.client.get(reverse('logout') + '?reason=inactivity')
+        self.assertRedirects(resp_client_idle, reverse('login'))
+        self.assertTrue(
+            AuditLog.objects.filter(username='idle_doc', action='AUTO_LOGOUT_INACTIVITY').exists()
+        )
+
+
+
 
 
 
